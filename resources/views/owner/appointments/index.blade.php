@@ -46,10 +46,6 @@
            class="filter-link {{ $statusFilter === 'confirmed' ? 'active' : '' }}">
             Đã xác nhận ({{ $counts['confirmed'] }})
         </a>
-        <a href="{{ request()->fullUrlWithQuery(['status' => 'completed']) }}"
-           class="filter-link {{ $statusFilter === 'completed' ? 'active' : '' }}">
-            Hoàn thành ({{ $counts['completed'] }})
-        </a>
         <a href="{{ request()->fullUrlWithQuery(['status' => 'cancelled']) }}"
            class="filter-link {{ $statusFilter === 'cancelled' ? 'active' : '' }}">
             Đã hủy ({{ $counts['cancelled'] }})
@@ -81,13 +77,6 @@
             <small>Lịch đã được chấp nhận</small>
         </div>
 
-        <div class="summary-card">
-            <div class="summary-card-top">
-                <span>Hoàn thành</span>
-            </div>
-            <strong>{{ $counts['completed'] }}</strong>
-            <small>Đã xem phòng</small>
-        </div>
     </div>
 
     <section class="panel">
@@ -121,9 +110,6 @@
             </div>
             <div class="legend-item">
                 <span class="legend-dot dot-confirmed"></span> Đã xác nhận
-            </div>
-            <div class="legend-item">
-                <span class="legend-dot dot-completed"></span> Hoàn thành
             </div>
             <div class="legend-item">
                 <span class="legend-dot dot-cancelled"></span> Đã hủy

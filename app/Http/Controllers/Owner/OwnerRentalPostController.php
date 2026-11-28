@@ -9,6 +9,7 @@ use App\Models\Room;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use App\Models\RentalPostImage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -26,7 +27,7 @@ class OwnerRentalPostController extends Controller
             ->whereHas('room.property', function ($query) use ($ownerId) {
                 $query->where('owner_id', $ownerId);
             })
-            ->with(['room.property','images'])
+            ->with(['room' => fn ($query) => $query->with('property')->withExists('activeContracts'), 'images'])
             ->latest()
             ->get();
 
@@ -195,7 +196,10 @@ public function store(Request $request)
     {
         $this->authorizeOwnership($rental_post);
 
-        $rental_post->load(['room.property', 'room.amenities', 'images']);
+        $rental_post->load([
+            'room' => fn ($query) => $query->with(['property', 'amenities'])->withExists('activeContracts'),
+            'images',
+        ]);
 
         return view('owner.rental-posts.show', [
             'post' => $rental_post,
@@ -208,6 +212,15 @@ public function store(Request $request)
     public function edit(RentalPost $rental_post)
     {
         $this->authorizeOwnership($rental_post);
+        if ($rental_post->room->isOccupied()) {
+            return redirect()->route('owner.rental-posts.show', $rental_post)
+                ->withErrors(['status' => 'Phòng đang có người thuê. Tin đăng chỉ có thể xem.']);
+        }
+
+        if ($rental_post->moderation_state === RentalPost::AWAITING_REVIEW) {
+            return redirect()->route('owner.rental-posts.show', $rental_post)
+                ->withErrors(['status' => 'Tin đang được ban quản trị xác minh.']);
+        }
 
         $properties = Property::query()
             ->where('owner_id', Auth::id())
@@ -246,6 +259,7 @@ public function store(Request $request)
 public function update(Request $request, RentalPost $rental_post)
 {
     $this->authorizeOwnership($rental_post);
+    $this->ensureRoomAllowsPostChanges($rental_post->room);
 
     $validated = $request->validate([
         'room_id' => [
@@ -381,7 +395,35 @@ public function update(Request $request, RentalPost $rental_post)
             &$uploadedPaths,
             &$pathsToDelete
         ) {
-            $rental_post->update($validated);
+            $isViolationResubmission = in_array($rental_post->status, ['hidden', 'rejected'], true)
+                && $rental_post->moderation_state === RentalPost::CONFIRMED_VIOLATION;
+            $currentPost = $this->lockPostForOwnerChanges($rental_post);
+            if ($currentPost->moderation_state === RentalPost::AWAITING_REVIEW
+                || $currentPost->moderation_state !== $rental_post->moderation_state
+                || $currentPost->status !== $rental_post->status) {
+                throw ValidationException::withMessages(['status' => 'Trạng thái kiểm duyệt đã thay đổi. Vui lòng tải lại trang.']);
+            }
+
+            if ($isViolationResubmission) {
+                if ($currentPost->title === $validated['title'] && $currentPost->description === $validated['description']
+                    && $imagesToRemove->isEmpty() && !$request->hasFile('images')) {
+                    throw ValidationException::withMessages(['status' => 'Hãy chỉnh sửa nội dung hoặc ảnh theo lý do vi phạm trước khi gửi duyệt lại.']);
+                }
+
+                if ((int) $validated['room_id'] !== (int) $currentPost->room_id) {
+                    throw ValidationException::withMessages(['room_id' => 'Tin gửi duyệt lại phải giữ nguyên phòng trọ.']);
+                }
+
+                if (RentalPost::where('room_id', $currentPost->room_id)->whereKeyNot($currentPost->id)
+                    ->whereIn('status', ['pending', 'published'])->exists()) {
+                    throw ValidationException::withMessages(['room_id' => 'Phòng đã có tin khác đang đăng hoặc chờ duyệt.']);
+                }
+
+                $validated['status'] = 'pending';
+                $validated['rejection_reason'] = null;
+            }
+
+            $currentPost->update($validated);
 
             // Xóa ảnh được chọn khỏi database.
             foreach ($imagesToRemove as $image) {
@@ -453,9 +495,18 @@ public function update(Request $request, RentalPost $rental_post)
     {
         $this->authorizeOwnership($rental_post);
 
-        $rental_post->update([
-            'status' => 'hidden',
-        ]);
+        DB::transaction(function () use ($rental_post) {
+            $currentPost = $this->lockPostForOwnerChanges($rental_post);
+            if ($currentPost->status === 'hidden' && $currentPost->moderation_state !== null) {
+                throw ValidationException::withMessages(['status' => 'Tin đang được xử lý theo kết quả kiểm duyệt.']);
+            }
+
+            if ($currentPost->status !== 'published') {
+                throw ValidationException::withMessages(['status' => 'Chỉ có thể ẩn tin đã đăng.']);
+            }
+
+            $currentPost->update(['status' => 'hidden']);
+        });
 
         return redirect()
             ->route('owner.rental-posts.index')
@@ -469,14 +520,40 @@ public function update(Request $request, RentalPost $rental_post)
     {
         $this->authorizeOwnership($rental_post);
 
-        $rental_post->update([
-            'status' => 'pending',
-            'rejection_reason' => null,
-        ]);
+        DB::transaction(function () use ($rental_post) {
+            $currentPost = $this->lockPostForOwnerChanges($rental_post);
+            if ($currentPost->moderation_state !== null) {
+                throw ValidationException::withMessages(['status' => $currentPost->moderation_state === RentalPost::AWAITING_REVIEW
+                    ? 'Tin đang được ban quản trị xác minh.'
+                    : 'Hãy mở trang chỉnh sửa, cập nhật nội dung rồi gửi duyệt lại.']);
+            }
+
+            $currentPost->update(['status' => 'pending', 'rejection_reason' => null]);
+        });
 
         return redirect()
             ->route('owner.rental-posts.index')
             ->with('success', 'Đã gửi duyệt lại tin đăng "' . $rental_post->title . '". Vui lòng chờ Admin kiểm duyệt.');
+    }
+
+    private function lockPostForOwnerChanges(RentalPost $post): RentalPost
+    {
+        $room = Room::lockForUpdate()->findOrFail($post->room_id);
+        $currentPost = RentalPost::lockForUpdate()->findOrFail($post->id);
+        if ($currentPost->room_id !== $room->id) {
+            throw ValidationException::withMessages(['status' => 'Phòng của tin đăng đã thay đổi. Vui lòng tải lại trang.']);
+        }
+
+        $this->ensureRoomAllowsPostChanges($room);
+
+        return $currentPost;
+    }
+
+    private function ensureRoomAllowsPostChanges(Room $room): void
+    {
+        if ($room->isOccupied()) {
+            throw ValidationException::withMessages(['status' => 'Phòng đang có người thuê. Tin đăng chỉ có thể xem.']);
+        }
     }
 
     /**

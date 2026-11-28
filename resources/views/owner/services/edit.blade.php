@@ -122,9 +122,9 @@
                             {{-- ĐƠN GIÁ --}}
                             <div class="col-md-6">
                                 <div class="service-form-group">
-                                    <label class="service-label">Đơn giá áp dụng <span class="service-required">*</span></label>
+                                    <label for="service-price" class="service-label">Đơn giá áp dụng <span class="service-required">*</span></label>
                                     <div class="service-price-wrapper">
-                                        <input type="number" name="price" class="service-input" value="{{ old('price', $service->price ?? '') }}" min="0" placeholder="Nhập đơn giá">
+                                        @include('owner.services.price-input', ['inputClass' => 'service-input', 'price' => $service->price])
                                         <span class="service-price-unit">₫</span>
                                     </div>
                                     <div class="service-help">Đơn giá hiện đang áp dụng cho nhà trọ này.</div>

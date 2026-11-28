@@ -507,20 +507,25 @@
                     <p class="text-muted small mb-3">Người ở cùng sẽ được thêm vào hợp đồng <strong>#{{ $contractCode }}</strong> (Phòng: <strong>{{ $roomName }}</strong>).</p>
                     <div class="mb-3">
                         <label class="form-label small fw-bold text-dark">Họ và tên <span class="text-danger">*</span></label>
-                        <input type="text" name="name" class="form-control" placeholder="Ví dụ: Nguyễn Văn A" required maxlength="100">
+                        <input type="text" name="name" class="form-control" placeholder="Ví dụ: Nguyễn Văn A" required minlength="2" maxlength="100">
                     </div>
                     <div class="mb-3">
                         <label class="form-label small fw-bold text-dark">Số CCCD / CMND <span class="text-danger">*</span></label>
-                        <input type="text" name="identity_card" class="form-control" placeholder="Nhập số CCCD/CMND" required maxlength="20">
+                        <input type="text" name="identity_card" class="form-control" placeholder="Nhập số CCCD/CMND" required maxlength="12" pattern="[0-9]{9}|[0-9]{12}" inputmode="numeric">
                     </div>
                     <div class="row g-2 mb-2">
                         <div class="col-6">
-                            <label class="form-label small fw-bold text-dark">Số điện thoại</label>
-                            <input type="text" name="phone" class="form-control" placeholder="0901234567" maxlength="20">
+                            <label class="form-label small fw-bold text-dark">Số điện thoại <span class="text-danger">*</span></label>
+                            <input type="tel" name="phone" class="form-control" placeholder="0901234567" maxlength="10" pattern="0[0-9]{9}" inputmode="numeric" required>
                         </div>
                         <div class="col-6">
-                            <label class="form-label small fw-bold text-dark">Quan hệ</label>
-                            <input type="text" name="relationship" class="form-control" placeholder="Bạn, Em..." maxlength="50">
+                            <label class="form-label small fw-bold text-dark">Quan hệ <span class="text-danger">*</span></label>
+                            <select name="relationship" class="form-select" required>
+                                <option value="" selected disabled>-- Chọn quan hệ --</option>
+                                @foreach(['Bạn', 'Vợ/Chồng', 'Anh/Chị/Em', 'Người thân', 'Khác'] as $rel)
+                                    <option value="{{ $rel }}">{{ $rel }}</option>
+                                @endforeach
+                            </select>
                         </div>
                     </div>
                 </div>

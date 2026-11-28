@@ -47,6 +47,14 @@ class CompleteRentalJourneyTest extends TestCase
         $appointment = ViewingAppointment::where('room_id', $room->id)->firstOrFail();
         $this->actingAs($owner)->put(route('owner.appointments.confirm', $appointment->id))->assertSessionHasNoErrors()->assertRedirect();
         $this->assertSame('confirmed', $appointment->fresh()->status);
+        $this->actingAs($tenant)->get(route('appointments.index'))
+            ->assertOk()
+            ->assertDontSee('data-status="completed"', false)
+            ->assertDontSee('Đã xem phòng');
+        $this->actingAs($owner)->get(route('owner.appointments.index'))
+            ->assertOk()
+            ->assertDontSee('status=completed', false)
+            ->assertDontSee('dot-completed');
 
         $this->post(route('owner.contracts.store'), ['tenant_mode' => 'existing', 'room_id' => $room->id, 'tenant_id' => $tenant->id, 'start_date' => '2026-11-26', 'end_date' => '2027-11-26', 'rent' => 1000000, 'deposit' => 500000, 'payment_cycle' => 'monthly', 'status' => 'active'])->assertSessionHasNoErrors()->assertRedirect();
         $contract = Contract::where('room_id', $room->id)->firstOrFail();

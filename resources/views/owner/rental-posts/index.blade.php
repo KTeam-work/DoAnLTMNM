@@ -126,7 +126,7 @@
                 <span class="tab-count">{{ $totalPostsCount }}</span>
             </button>
             <button type="button" class="segmented-tab" data-filter="published">
-                <span class="tab-label">Đang hiển thị</span>
+                <span class="tab-label">Đã đăng</span>
                 <span class="tab-count">{{ $publishedCount }}</span>
             </button>
             <button type="button" class="segmented-tab" data-filter="pending">
@@ -165,7 +165,7 @@
                 <option value="">Tất cả trạng thái</option>
                 <option value="draft">Bản nháp</option>
                 <option value="pending">Chờ duyệt</option>
-                <option value="published">Đang hiển thị</option>
+                <option value="published">Đã đăng</option>
                 <option value="rejected">Bị từ chối</option>
                 <option value="hidden">Đã ẩn</option>
             </select>
@@ -191,6 +191,8 @@
                     ];
 
                     $room = $post->room;
+                    $roomOccupied = $room?->isOccupied() ?? false;
+                    $publishedForOccupiedRoom = $roomOccupied && $post->status === 'published';
                     $property = $room?->property;
 
                     $searchText = $post->title . ' ' .
@@ -261,15 +263,29 @@
                                 Lý do: {{ $post->rejection_reason }}
                             </div>
                         @endif
+                        @if ($post->status === 'hidden' && $post->moderation_reason)
+                            <div class="mt-2 small text-danger">Lý do: {{ $post->moderation_reason }}</div>
+                        @endif
                     </div>
 
                     <div class="post-right">
-                        <span class="post-status {{ $statusClasses[$post->status] ?? 'status-hidden' }}">
-                            {{ $statusLabels[$post->status] ?? $post->status }}
+                        <span class="post-status {{ $publishedForOccupiedRoom ? 'status-hidden' : ($statusClasses[$post->status] ?? 'status-hidden') }}">
+                            @if ($publishedForOccupiedRoom)
+                                PHÒNG ĐANG CHO THUÊ
+                            @elseif ($post->status === 'hidden' && $post->moderation_state === \App\Models\RentalPost::AWAITING_REVIEW)
+                                TẠM ẨN CHỜ XÁC MINH
+                            @elseif ($post->status === 'hidden' && $post->moderation_state === \App\Models\RentalPost::CONFIRMED_VIOLATION)
+                                ẨN DO VI PHẠM
+                            @else
+                                {{ $statusLabels[$post->status] ?? $post->status }}
+                            @endif
                         </span>
+                        @if ($roomOccupied && !$publishedForOccupiedRoom)
+                            <small class="text-muted">Phòng đang cho thuê</small>
+                        @endif
 
                         <div class="post-actions">
-                            @if ($post->status === 'hidden')
+                            @if (!$roomOccupied && $post->status === 'hidden' && !$post->moderation_state)
                                 <form action="{{ route('owner.rental-posts.resubmit', $post) }}"
                                       method="POST"
                                       onsubmit="return confirm('Bạn có chắc muốn đăng lại tin này để Admin kiểm duyệt?')">
@@ -283,13 +299,16 @@
                             <a href="{{ route('owner.rental-posts.show', $post) }}"
                                class="btn-view">Xem</a>
 
-                            <a href="{{ route('owner.rental-posts.edit', $post) }}"
-                               class="btn-edit">Sửa</a>
+                            @if (!$roomOccupied && $post->moderation_state !== \App\Models\RentalPost::AWAITING_REVIEW)
+                                <a href="{{ route('owner.rental-posts.edit', $post) }}" class="btn-edit">
+                                    {{ $post->status === 'hidden' && $post->moderation_state ? 'Sửa và gửi duyệt' : 'Sửa' }}
+                                </a>
+                            @endif
 
-                            @if ($post->status !== 'hidden')
+                            @if (!$roomOccupied && $post->status === 'published')
                                 <form action="{{ route('owner.rental-posts.destroy', $post) }}"
                                       method="POST"
-                                      onsubmit="return confirm('Bạn có chắc muốn ẩn tin đăng này không? Tin sẽ không còn hiển thị với người thuê nhưng bạn có thể đăng lại bất kỳ lúc nào.')">
+                                      onsubmit="return confirm('Bạn muốn ẩn tin này? Để đăng lại, bạn cần gửi tin để admin duyệt.')">
                                     @csrf
                                     @method('DELETE')
 

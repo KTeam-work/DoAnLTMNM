@@ -31,8 +31,6 @@ class AppointmentController extends Controller
 
         $confirmedCount = $appointments->where('status', 'confirmed')->count();
 
-        $completedCount = $appointments->where('status', 'completed')->count();
-
         // Lịch sắp tới: chỉ lấy lịch chưa diễn ra và chưa bị hủy/từ chối
         $upcomingAppointments = $appointments
             ->filter(function ($appointment) {
@@ -58,7 +56,6 @@ class AppointmentController extends Controller
             'totalAppointments',
             'pendingCount',
             'confirmedCount',
-            'completedCount',
             'upcomingAppointments'
         ));
     }
@@ -71,7 +68,7 @@ class AppointmentController extends Controller
         }
 
         $rooms = Room::with(['property.images', 'rentalPosts.images'])
-            ->where('status', 'available')
+            ->availableForPublicListing()
             ->whereHas('property', fn ($query) => $query->where('status', 'active'))
             ->whereHas('rentalPosts', function ($query) {
                 $query->where('status', 'published')
@@ -119,7 +116,7 @@ class AppointmentController extends Controller
             'phone.regex' => 'Số điện thoại phải gồm đúng 10 chữ số, không chứa số âm và bắt đầu bằng số 0.',
         ]);
 
-        $room = Room::where('status', 'available')
+        $room = Room::query()->availableForPublicListing()
             ->whereHas('property', fn ($query) => $query->where('status', 'active'))
             ->whereHas('rentalPosts', function ($query) {
                 $query->where('status', 'published')

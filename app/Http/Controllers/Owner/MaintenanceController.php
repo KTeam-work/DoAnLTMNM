@@ -71,9 +71,11 @@ class MaintenanceController extends Controller
 
         $data = $request->validate([
             'status' => ['required', 'in:processing,completed,rejected'],
-            'owner_note' => ['nullable', 'string'],
+            'owner_note' => ['required_if:status,rejected', 'nullable', 'string', 'max:1000'],
             'damage_type' => ['nullable', 'in:landlord,tenant'],
             'cost' => ['nullable', 'numeric', 'min:0'],
+        ], [
+            'owner_note.required_if' => 'Vui lòng nhập lý do từ chối.',
         ]);
 
         $allowed = [
@@ -171,7 +173,7 @@ class MaintenanceController extends Controller
                 : 'Yêu cầu sửa chữa: ' . ($statusLabels[$data['status']] ?? $data['status']);
             $tenantMessage = $data['status'] === 'processing'
                 ? "Chủ trọ đã tiếp nhận sự cố '{$maintenance->title}' (#TCK-{$maintenance->id}) và đang tiến hành kiểm tra, sửa chữa."
-                : "Yêu cầu sửa chữa sự cố #TCK-{$maintenance->id} ({$maintenance->title}) đã bị từ chối.";
+                : "Yêu cầu sửa chữa sự cố #TCK-{$maintenance->id} ({$maintenance->title}) đã bị từ chối. Lý do: {$maintenance->owner_note}";
 
             Notification::notify(
                 $maintenance->tenant_id,

@@ -5,8 +5,13 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+
 class RentalPost extends Model
 {
+    public const AWAITING_REVIEW = 'review';
+
+    public const CONFIRMED_VIOLATION = 'violation';
+
     protected $table = 'rental_posts';
 
     protected $guarded = [];
@@ -16,6 +21,8 @@ class RentalPost extends Model
         return [
             'published_at' => 'datetime',
             'expired_at' => 'datetime',
+            'moderation_hidden_at' => 'datetime',
+            'publication_cycle' => 'integer',
         ];
     }
 
@@ -33,5 +40,22 @@ class RentalPost extends Model
     public function reports(): HasMany
     {
         return $this->hasMany(PostReport::class);
+    }
+
+    public function openReports(): HasMany
+    {
+        return $this->reports()->whereIn('status', PostReport::OPEN_STATUSES);
+    }
+
+    public function moderationActions(): array
+    {
+        return match (true) {
+            $this->status === 'pending' => ['published' => 'Duyệt đăng', 'rejected' => 'Từ chối'],
+            $this->status === 'published' => ['hidden' => 'Ẩn tin'],
+            $this->status === 'hidden' && $this->moderation_state === self::AWAITING_REVIEW => [
+                'restore' => 'Khôi phục', 'violation' => 'Xác nhận vi phạm',
+            ],
+            default => [],
+        };
     }
 }

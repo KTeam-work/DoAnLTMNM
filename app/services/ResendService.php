@@ -13,7 +13,8 @@ class ResendService
     public function sendEmail(
         string $to,
         string $subject,
-        string $html
+        string $html,
+        bool $allowSandboxRedirect = true
     ): void {
         //  Nếu hệ thống đã cấu hình SMTP (như Gmail SMTP), ưu tiên gửi trực tiếp tới đúng người nhận:
         if (config('mail.default') === 'smtp' && !empty(config('mail.mailers.smtp.username')) && !empty(config('mail.mailers.smtp.password'))) {
@@ -50,7 +51,8 @@ class ResendService
         if (!$response->successful()) {
             $body = $response->body();
             // Nếu bị hạn chế bởi Resend Sandbox (chỉ gửi được cho email chủ sở hữu đăng ký ban đầu):
-            if ($response->status() === 403 && str_contains($body, 'own email address') && strtolower($to) !== strtolower($resendSandboxTestEmail)) {
+            if ($allowSandboxRedirect && $response->status() === 403 && str_contains($body, 'own email address')
+                && strtolower($to) !== strtolower($resendSandboxTestEmail)) {
                 Log::warning("Resend sandbox: Tự động chuyển tiếp email từ [{$to}] sang [{$resendSandboxTestEmail}].");
 
                 $sandboxNotice = "<div style='background:#fef3c7;border:1px solid #f59e0b;padding:12px;margin-bottom:16px;border-radius:8px;color:#92400e;font-size:13px;line-height:1.5;'>"
@@ -234,9 +236,14 @@ class ResendService
     public function sendAccountLockedEmail(
         string $toEmail,
         string $userName,
-        string $unlockUrl
+        string $unlockUrl,
+        ?string $reason = null
     ): void {
         $subject = "[Trọ Ơi] Thông báo: Tài khoản của bạn đã bị tạm khóa";
+        $safeName = e($userName);
+        $safeEmail = e($toEmail);
+        $safeUrl = e($unlockUrl);
+        $reasonHtml = $reason === null ? '' : '<p><strong>Lý do khóa tài khoản:</strong> ' . nl2br(e($reason)) . '</p>';
 
         $html = "
             <div style='font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; color: #1e293b; background: #ffffff;'>
@@ -244,8 +251,9 @@ class ResendService
                     <h2 style='color: #0c2340; margin: 0;'>Trọ <span style='color: #ef7d27;'>Ơi</span></h2>
                 </div>
                 <h3 style='color: #dc2626;'>Tài khoản của bạn đã bị tạm khóa</h3>
-                <p>Chào bạn <b>{$userName}</b>,</p>
-                <p>Tài khoản liên kết với địa chỉ email <b>{$toEmail}</b> trên nền tảng Trọ Ơi hiện đã bị Ban quản trị tạm khóa vì lý do an toàn hoặc vi phạm chính sách nền tảng.</p>
+                <p>Chào bạn <b>{$safeName}</b>,</p>
+                <p>Tài khoản liên kết với địa chỉ email <b>{$safeEmail}</b> trên nền tảng Trọ Ơi hiện đã bị Ban quản trị tạm khóa vì lý do an toàn hoặc vi phạm chính sách nền tảng.</p>
+                {$reasonHtml}
 
                 <div style='background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 14px 18px; margin: 16px 0; color: #991b1b; font-size: 13.5px; line-height: 1.6;'>
                     Trong thời gian tài khoản bị khóa, bạn sẽ tạm thời không thể đăng nhập hoặc thực hiện các thao tác trên hệ thống.
@@ -254,7 +262,7 @@ class ResendService
                 <p>Nếu bạn cho rằng đây là sự nhầm lẫn hoặc mong muốn Ban quản trị xem xét mở khóa tài khoản, vui lòng bấm vào nút dưới đây để gửi yêu cầu xem xét:</p>
 
                 <div style='margin: 24px 0; text-align: center;'>
-                    <a href='{$unlockUrl}' style='display: inline-block; padding: 12px 28px; background: #0c2340; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px;'>
+                    <a href='{$safeUrl}' style='display: inline-block; padding: 12px 28px; background: #0c2340; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px;'>
                         Gửi yêu cầu mở khóa tài khoản
                     </a>
                 </div>
@@ -270,7 +278,7 @@ class ResendService
             </div>
         ";
 
-        $this->sendEmail($toEmail, $subject, $html);
+        $this->sendEmail($toEmail, $subject, $html, allowSandboxRedirect: false);
     }
 
     

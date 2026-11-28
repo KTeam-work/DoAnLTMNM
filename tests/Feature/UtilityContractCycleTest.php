@@ -209,13 +209,18 @@ class UtilityContractCycleTest extends TestCase
         $room->update(['max_people' => 5]);
         $contract->tenant->update(['identity_card' => '012345678901', 'phone' => '0912345678']);
         $url = route('owner.contracts.members', $contract);
-        $member = ['name' => 'Người ở cùng', 'identity_card' => '123456789012', 'phone' => '0987654321'];
+        $member = ['name' => 'Người ở cùng', 'identity_card' => '123456789012', 'phone' => '0987654321', 'relationship' => 'Bạn'];
         $this->actingAs($owner)->postJson($url, $member + ['action' => 'add'])->assertCreated();
         $this->postJson($url, array_replace($member, ['phone' => '0900000001']))->assertUnprocessable()->assertJsonValidationErrors('identity_card');
         $this->postJson($url, array_replace($member, ['identity_card' => '123456789013']))->assertUnprocessable()->assertJsonValidationErrors('phone');
         $this->postJson($url, array_replace($member, ['identity_card' => '012345678901', 'phone' => '0900000001']))->assertUnprocessable()->assertJsonValidationErrors('identity_card');
         $this->postJson($url, array_replace($member, ['identity_card' => '123456789013', 'phone' => '0912345678']))->assertUnprocessable()->assertJsonValidationErrors('phone');
-        $this->postJson($url, ['name' => 'Người thứ ba', 'identity_card' => '123456789014'])->assertCreated();
+        $this->postJson($url, [
+            'name' => 'Người thứ ba',
+            'identity_card' => '123456789014',
+            'phone' => '0987654322',
+            'relationship' => 'Anh/Chị/Em',
+        ])->assertCreated();
         $this->assertSame(2, $contract->members()->count());
     }
 }

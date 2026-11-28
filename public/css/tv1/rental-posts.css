@@ -43,9 +43,7 @@
 }
 
 .rp-filters input,
-.rp-filters select,
-.rp-action-form select,
-.rp-action-form textarea {
+.rp-filters select {
     min-height: 40px;
     padding: 9px 11px;
     border: 1px solid #dfe5e1;
@@ -81,6 +79,21 @@
     background: #fff;
     border-color: #dfe5e1;
     color: #0c2340;
+}
+
+.rp-btn-danger {
+    background: #fff;
+    border-color: #e9c5c2;
+    color: #a42c2c;
+}
+
+.rp-btn-danger:hover {
+    background: #fff3f2;
+}
+
+.rp-btn-danger-solid {
+    background: #a42c2c;
+    border-color: #a42c2c;
 }
 
 .rp-table {
@@ -130,25 +143,39 @@
 .status-draft { background: #edf0f2; color: #52615b; }
 .status-hidden { background: #e8e8f8; color: #45458c; }
 
-.rp-actions summary {
-    cursor: pointer;
-    color: #0c2340;
-    font-weight: 600;
-}
-
-.rp-action-form {
-    display: grid;
+.rp-moderation-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
-    min-width: 210px;
-    margin-top: 10px;
 }
 
-.rp-action-form label {
-    font-size: 12px;
-    color: #52615b;
+.rp-moderation-buttons .rp-btn {
+    white-space: nowrap;
 }
 
-.rp-action-form textarea {
+.rp-table .rp-moderation-buttons .rp-btn {
+    min-height: 34px;
+    padding: 5px 10px;
+    font-size: 13px;
+}
+
+.rp-confirm-dialog {
+    width: min(440px, calc(100% - 32px));
+    max-height: calc(100% - 32px);
+    border: 1px solid #dfe5e1;
+    border-radius: 14px;
+    padding: 22px;
+    color: #0c2340;
+    background: #fff;
+    box-shadow: 0 16px 48px #0c234033;
+}
+
+.rp-confirm-dialog::backdrop {
+    background: #0c234066;
+}
+
+.rp-confirm-dialog textarea {
     resize: vertical;
 }
 
@@ -178,48 +205,82 @@
     .rp-filters > * { width: 100%; }
 }
 
-/* =========================================
-   MODAL THÔNG BÁO XÁC NHẬN CHUYỂN TRẠNG THÁI
-========================================= */
-#statusConfirmModal .modal-content {
-    border: none;
-    border-radius: 20px;
-    overflow: hidden;
-    box-shadow: 0 25px 50px -12px rgba(12, 35, 64, 0.25);
+.rp-detail-header {
+    border-top: 4px solid #0c2340;
 }
 
-#statusConfirmModal .modal-header {
+.rp-detail-gallery {
     background: #0c2340;
-    color: #ffffff;
-    border: none;
-    padding: 18px 24px;
-}
-
-#statusConfirmModal .modal-header .modal-title {
-    font-size: 17px;
-    font-weight: 700;
-    color: #ffffff;
-}
-
-#statusConfirmModal .modal-header .btn-close {
-    filter: brightness(0) invert(1);
-    opacity: 0.85;
-    transition: opacity 0.2s ease;
-}
-
-#statusConfirmModal .modal-header .btn-close:hover {
-    opacity: 1;
-}
-
-#statusConfirmModal .form-control {
     border-radius: 12px;
-    padding: 10px 14px;
-    border-color: #cbd5e1;
-    font-size: 13.5px;
-    transition: border-color 0.2s, box-shadow 0.2s;
+    overflow: hidden;
 }
 
-#statusConfirmModal .form-control:focus {
-    border-color: #0c2340;
-    box-shadow: 0 0 0 3px rgba(12, 35, 64, 0.1);
+.rp-detail-gallery img {
+    display: block;
+    width: 100%;
+    height: clamp(220px, 44vw, 440px);
+    object-fit: contain;
+}
+
+.rp-detail-gallery .carousel-control-prev,
+.rp-detail-gallery .carousel-control-next {
+    width: 52px;
+    background: rgba(12, 35, 64, 0.35);
+}
+
+.rp-detail-thumbnail {
+    padding: 0;
+    flex-shrink: 0;
+    width: 72px;
+    height: 54px;
+    background: #f8fafc;
+    border: 1px solid #d6e0e9;
+    border-radius: 7px;
+    overflow: hidden;
+}
+
+.rp-detail-thumbnail img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.rp-detail-no-image {
+    padding: 44px 15px;
+    background: #f1f5f9;
+    color: #52615b;
+    border-radius: 8px;
+    text-align: center;
+}
+
+.rp-detail-description {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.65;
+}
+
+.rp-detail-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 9px 14px;
+    font-size: 14px;
+}
+
+.rp-detail-facts dt {
+    font-weight: 500;
+    color: #52615b;
+}
+
+.rp-detail-facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.rp-detail-reason {
+    border-left: 3px solid #9a6700;
+    background: #fff6df;
+    border-radius: 6px;
+    padding: 10px 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }

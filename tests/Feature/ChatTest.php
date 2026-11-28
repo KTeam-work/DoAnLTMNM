@@ -23,11 +23,12 @@ class ChatTest extends TestCase
         $tenant = User::factory()->create(['role' => 'tenant', 'status' => 'active']);
         $stranger = User::factory()->create(['role' => 'tenant', 'status' => 'active']);
         $property = Property::create(['owner_id' => $owner->id, 'name' => 'Nhà A', 'type' => 'rooming_house', 'address' => 'A', 'district' => 'Q1', 'ward' => 'P1', 'status' => 'active']);
-        $room = Room::create(['property_id' => $property->id, 'name' => 'A1', 'area' => 20, 'price' => 1000000, 'deposit' => 0, 'max_people' => 1, 'status' => 'rented']);
+        $room = Room::create(['property_id' => $property->id, 'name' => 'A1', 'area' => 20, 'price' => 1000000, 'deposit' => 0, 'max_people' => 1, 'status' => 'available']);
         $contract = Contract::create(['contract_code' => 'CTR-CHAT', 'owner_id' => $owner->id, 'tenant_id' => $tenant->id, 'room_id' => $room->id, 'start_date' => now(), 'end_date' => now()->addYear(), 'rent' => 1000000, 'deposit' => 0, 'status' => 'active']);
 
         $this->post(route('chat.start-contract', $contract))->assertRedirect(route('login'));
         $this->actingAs($stranger)->post(route('chat.start-contract', $contract))->assertNotFound();
+        $this->actingAs($tenant)->post(route('chat.start', $room))->assertNotFound();
         $this->assertDatabaseCount('conversations', 0);
         $this->actingAs($tenant)->get(route('tenant.contracts.show', $contract))->assertOk()->assertSee('Nhắn tin cho chủ trọ');
         $this->post(route('chat.start-contract', $contract))->assertRedirect();

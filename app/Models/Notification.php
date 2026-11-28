@@ -63,7 +63,11 @@ class Notification extends Model
         try {
             return match ($this->reference_type) {
                 'invoice' => $this->reference_id ? route('tenant.invoices.show', $this->reference_id) : null,
-                'maintenance' => $this->reference_id ? route('tenant.maintenance.show', $this->reference_id) : null,
+                'maintenance' => $this->reference_id
+                    ? (\Illuminate\Support\Facades\Auth::check() && \Illuminate\Support\Facades\Auth::user()->role === 'owner'
+                        ? route('owner.maintenance.show', $this->reference_id)
+                        : route('tenant.maintenance.show', $this->reference_id))
+                    : null,
                 'contract' => $this->reference_id ? route('tenant.contracts.show', $this->reference_id) : null,
                 'rental_post' => route('owner.rental-posts.index'),
                 'platform_fee' => \Illuminate\Support\Facades\Auth::check() && \Illuminate\Support\Facades\Auth::user()->role === 'owner'

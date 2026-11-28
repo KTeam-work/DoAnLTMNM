@@ -28,7 +28,7 @@ class RoomController extends Controller
                         ->with('images');
                 },
             ])
-            ->where('status', 'available')
+            ->availableForPublicListing()
             ->whereHas('property', fn ($query) => $query->where('status', 'active'))
             ->whereHas('rentalPosts', function (Builder $query) {
                 $query->where('status', 'published')
@@ -179,7 +179,7 @@ class RoomController extends Controller
                         ->latest();
                 },
             ])
-            ->where('status', 'available')
+            ->availableForPublicListing()
             ->whereHas('property', fn ($query) => $query->where('status', 'active'))
             ->whereHas('rentalPosts', function (Builder $query) {
                 $query->where('status', 'published')

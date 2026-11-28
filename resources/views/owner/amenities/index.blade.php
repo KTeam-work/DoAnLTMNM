@@ -3,7 +3,7 @@
 @section('title', 'Tiện ích phòng | Trọ Ơi')
 
 @push('styles')
-    <link rel="stylesheet" href="{{ asset('css/tv3/services/index.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/tv3/services/index.css') }}?v={{ filemtime(public_path('css/tv3/services/index.css')) }}">
     <style>
         .amenity-card-grid {
             display: grid;
@@ -72,21 +72,12 @@
             background: #f8fafc;
             border-color: #94a3b8;
         }
-        .action-btn-sm.delete {
-            color: #dc2626;
-            border-color: #fecaca;
-            background: #fff5f5;
-        }
-        .action-btn-sm.delete:hover {
-            background: #fef2f2;
-            border-color: #ef4444;
-        }
     </style>
 @endpush
 
 @section('content')
 
-    <main class="page-wrap">
+    <main class="page-wrap" data-catalog-filter>
 
         {{-- ALERT NOTIFICATION --}}
         @if(session('success'))
@@ -152,28 +143,17 @@
             $activeAmenities = $amenities->filter(fn($item) => $item->pivot->status === 'active')->count();
             $inactiveAmenities = $amenities->filter(fn($item) => $item->pivot->status === 'inactive')->count();
         @endphp
-        <div class="segmented-filter-wrapper mb-4">
-            <div class="segmented-filter-bar" role="tablist">
-                <button type="button" class="segmented-tab active" data-status="" onclick="filterAmenities('')">
-                    <span class="tab-label">Tất cả</span>
-                    <span class="tab-count">{{ $totalAmenities }}</span>
-                </button>
-                <button type="button" class="segmented-tab" data-status="active" onclick="filterAmenities('active')">
-                    <span class="tab-label">Đang hoạt động</span>
-                    <span class="tab-count">{{ $activeAmenities }}</span>
-                </button>
-                <button type="button" class="segmented-tab" data-status="inactive" onclick="filterAmenities('inactive')">
-                    <span class="tab-label">Tạm ngưng</span>
-                    <span class="tab-count">{{ $inactiveAmenities }}</span>
-                </button>
-            </div>
-        </div>
+        @include('owner.services.catalog-filters', [
+            'searchLabel' => 'Tìm tiện ích theo tên hoặc mô tả',
+            'counts' => ['' => $totalAmenities, 'active' => $activeAmenities, 'inactive' => $inactiveAmenities],
+        ])
 
         {{-- LIST AMENITIES --}}
         @if($amenities->isNotEmpty())
             <div class="amenity-card-grid" id="amenityCardGrid">
                 @foreach($amenities as $amenity)
-                    <div class="amenity-card" data-status="{{ $amenity->pivot->status }}">
+                    <div class="amenity-card" data-status="{{ $amenity->pivot->status }}"
+                         data-catalog-item="{{ $amenity->name }} {{ $amenity->pivot->description }}">
                         <div>
                             <div class="amenity-title">
                                 {{ $amenity->name }}
@@ -194,16 +174,11 @@
                                 data-action="{{ route('owner.amenities.update', $amenity) }}" data-name="{{ $amenity->name }}" data-description="{{ $amenity->pivot->description }}" data-status="{{ $amenity->pivot->status }}">
                                 Sửa
                             </button>
-                            <form action="{{ route('owner.amenities.destroy', $amenity->id) }}" method="POST" onsubmit="return confirm('Xóa tiện ích này khỏi nhà trọ và các phòng thuộc nhà này?');" style="display: inline;">
-                                @csrf
-                                @method('DELETE')
-                                <input type="hidden" name="property_id" value="{{ $selectedProperty->id }}">
-                                <button type="submit" class="action-btn-sm delete">Xóa</button>
-                            </form>
                         </div>
                     </div>
                 @endforeach
             </div>
+            <p class="text-center text-muted py-4 mb-0" data-catalog-empty role="status" hidden>Không tìm thấy tiện ích phù hợp.</p>
         @else
             <div class="empty-state" style="text-align: center; padding: 48px 20px; background: #fff; border: 1px dashed #cbd5e1; border-radius: 14px; margin-top: 20px;">
                 <div style="font-size: 18px; font-weight: 700; color: #0f172a; margin-bottom: 6px;">Chưa có tiện ích nào trong danh mục</div>
@@ -307,26 +282,6 @@
             });
             window.amenityEditListenerInstalled = true;
 
-            window.filterAmenities = function(status) {
-                // Đổi active tab
-                document.querySelectorAll('.segmented-tab').forEach(function(tab) {
-                    if (tab.getAttribute('data-status') === status) {
-                        tab.classList.add('active');
-                    } else {
-                        tab.classList.remove('active');
-                    }
-                });
-
-                // Lọc các thẻ tiện ích
-                var cards = document.querySelectorAll('.amenity-card');
-                cards.forEach(function(card) {
-                    if (!status || card.getAttribute('data-status') === status) {
-                        card.style.display = 'flex';
-                    } else {
-                        card.style.display = 'none';
-                    }
-                });
-            };
         </script>
     @endpush
 

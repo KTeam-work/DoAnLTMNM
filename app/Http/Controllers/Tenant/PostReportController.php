@@ -8,6 +8,8 @@ use App\Models\PostReport;
 use App\Models\RentalPost;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class PostReportController extends Controller
@@ -52,19 +54,6 @@ class PostReportController extends Controller
                 ->with('error', 'Vui lòng đăng nhập để gửi báo cáo vi phạm.');
         }
 
-        $post = RentalPost::query()->findOrFail($postId);
-
-        // Chống spam: Nếu đã có báo cáo đang chờ xử lý từ tài khoản này
-        $existingPending = PostReport::query()
-            ->where('rental_post_id', $post->id)
-            ->where('reporter_id', Auth::id())
-            ->where('status', 'pending')
-            ->exists();
-
-        if ($existingPending) {
-            return back()->with('error', 'Bạn đã gửi một báo cáo cho tin đăng này và đang được Quản trị viên xử lý.');
-        }
-
         $validated = $request->validate([
             'reason' => [
                 'required',
@@ -82,53 +71,69 @@ class PostReportController extends Controller
         ]);
 
         $imagePath = null;
-        if ($request->hasFile('evidence_image')) {
-            $imagePath = $request->file('evidence_image')->store('reports', 'public');
-        }
+        try {
+            return DB::transaction(function () use ($request, $postId, $validated, &$imagePath) {
+                $post = RentalPost::lockForUpdate()->findOrFail($postId);
 
-        // Tạo mã báo cáo duy nhất dạng BC-YYMMDD-XXXX
-        $reportCode = 'BC-' . now()->format('ymd') . '-' . strtoupper(Str::random(4));
-        while (PostReport::where('report_code', $reportCode)->exists()) {
-            $reportCode = 'BC-' . now()->format('ymd') . '-' . strtoupper(Str::random(4));
-        }
+                if ($post->openReports()->where('reporter_id', Auth::id())->exists()) {
+                    return back()->with('error', 'Bạn đã gửi một báo cáo cho tin đăng này và đang được Quản trị viên xử lý.');
+                }
+                abort_unless($post->status === 'published', 404);
 
-        PostReport::create([
-            'report_code' => $reportCode,
-            'rental_post_id' => $post->id,
-            'reporter_id' => Auth::id(),
-            'reason' => $validated['reason'],
-            'description' => $validated['description'],
-            'evidence_image' => $imagePath,
-            'status' => 'pending',
-            'action_taken' => 'none',
-        ]);
+                if ($request->hasFile('evidence_image')) {
+                    $imagePath = $request->file('evidence_image')->store('reports', 'public');
+                }
 
-        // CƠ CHẾ BẢO VỆ CỘNG ĐỒNG: Nếu tin đăng nhận dồn dập từ 3 báo cáo chờ xử lý từ các khách khác nhau,
-        // hệ thống tự động tạm ẩn tin để ngăn chặn lừa cọc hàng loạt trong khi chờ Admin kiểm tra.
-        $pendingReportsCount = PostReport::query()
-            ->where('rental_post_id', $post->id)
-            ->where('status', 'pending')
-            ->count();
+                do {
+                    $reportCode = 'BC-' . now()->format('ymd') . '-' . strtoupper(Str::random(4));
+                } while (PostReport::where('report_code', $reportCode)->exists());
 
-        if ($pendingReportsCount >= 3 && $post->status === 'active') {
-            $post->update(['status' => 'hidden']);
+                $post->reports()->create([
+                    'publication_cycle' => $post->publication_cycle,
+                    'report_code' => $reportCode,
+                    'reporter_id' => Auth::id(),
+                    'reason' => $validated['reason'],
+                    'description' => $validated['description'],
+                    'evidence_image' => $imagePath,
+                    'status' => 'pending',
+                    'action_taken' => 'none',
+                ]);
 
-            $owner = $post->room?->property?->owner;
-            if ($owner) {
-                Notification::notify(
-                    $owner->id,
-                    'Tin đăng bị tạm ẩn do nhận nhiều khiếu nại',
-                    "Tin đăng \"{$post->title}\" đã nhận {$pendingReportsCount} lượt báo cáo vi phạm từ người tìm trọ và đã được hệ thống tạm ẩn tự động để Quản trị viên tiến hành xác minh.",
-                    'warning',
-                    'rental_post',
-                    $post->id
-                );
+                $openReporters = $post->openReports()->where('publication_cycle', $post->publication_cycle)
+                    ->distinct()->count('reporter_id');
+                if ($openReporters < 3) {
+                    return back()->with('success', "Báo cáo vi phạm (Mã: {$reportCode}) đã được gửi thành công. Quản trị viên sẽ sớm kiểm tra và xử lý!");
+                }
+
+                $post->update([
+                    'status' => 'hidden',
+                    'moderation_state' => RentalPost::AWAITING_REVIEW,
+                    'moderation_reason' => "Tin nhận báo cáo đang mở từ {$openReporters} người.",
+                    'moderation_hidden_at' => now(),
+                    'published_at' => $post->published_at ?? now(),
+                ]);
+
+                $ownerId = $post->room?->property?->owner_id;
+                if ($ownerId) {
+                    Notification::notify(
+                        $ownerId,
+                        'Tin đăng bị tạm ẩn do nhận nhiều khiếu nại',
+                        "Tin đăng \"{$post->title}\" đã nhận báo cáo từ {$openReporters} người và được tự động tạm ẩn chờ xác minh.",
+                        'warning',
+                        'rental_post',
+                        $post->id
+                    );
+                }
+
+                return back()->with('success', "Báo cáo vi phạm (Mã: {$reportCode}) đã được gửi. Tin đã được tạm ẩn để quản trị viên xác minh.");
+            });
+        } catch (\Throwable $exception) {
+            if ($imagePath) {
+                Storage::disk('public')->delete($imagePath);
             }
 
-            return back()->with('success', 'Báo cáo vi phạm (Mã: ' . $reportCode . ') đã được gửi. Tin đăng này đã nhận nhiều phản ánh và đã được hệ thống tạm ẩn tự động để bảo vệ cộng đồng trong lúc chờ Quản trị viên kiểm tra!');
+            throw $exception;
         }
-
-        return back()->with('success', 'Báo cáo vi phạm (Mã: ' . $reportCode . ') đã được gửi thành công. Quản trị viên sẽ sớm kiểm tra và xử lý!');
     }
 }
 

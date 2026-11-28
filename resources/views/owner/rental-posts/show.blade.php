@@ -27,6 +27,11 @@
     $images = $post->images;
     $thumbnailImage = $images->firstWhere('is_thumbnail', true) ?? $images->first();
     $room = $post->room;
+    $roomOccupied = $room?->isOccupied() ?? false;
+    $canEdit = !$roomOccupied && $post->moderation_state !== \App\Models\RentalPost::AWAITING_REVIEW;
+    if ($roomOccupied && $post->status === 'published') {
+        $statusConfig = array_replace($labels['hidden'], ['text' => 'Phòng đang cho thuê']);
+    }
     $property = $room?->property;
 @endphp
 
@@ -45,6 +50,21 @@
         </div>
     @endif
 
+    @if ($post->status === 'hidden' && $post->moderation_state)
+        <div class="alert alert-warning rounded-4">
+            @if ($post->moderation_state === \App\Models\RentalPost::AWAITING_REVIEW)
+                <strong>Tin tạm ẩn chờ xác minh</strong>
+                <p class="mb-1">Vui lòng theo dõi kết quả từ ban quản trị.</p>
+            @else
+                <strong>Tin bị ẩn do vi phạm</strong>
+                @unless ($roomOccupied)
+                    <p class="mb-1">Bạn có thể chỉnh sửa nội dung hoặc ảnh rồi gửi duyệt lại.</p>
+                @endunless
+            @endif
+            <p class="mb-0">{{ $post->moderation_reason }}</p>
+        </div>
+    @endif
+
     {{-- CẢNH BÁO BỊ TỪ CHỐI --}}
     @if ($post->status === 'rejected' && $post->rejection_reason)
         <div class="alert-rejected-custom">
@@ -54,9 +74,11 @@
             <div>
                 <strong>Lý do từ chối:</strong> {{ $post->rejection_reason }}
             </div>
-            <div class="mt-2 small text-muted">
-                Bạn có thể nhấn <strong>Chỉnh sửa</strong> để cập nhật lại nội dung theo góp ý và gửi duyệt lại.
-            </div>
+            @unless ($roomOccupied)
+                <div class="mt-2 small text-muted">
+                    Bạn có thể nhấn <strong>Chỉnh sửa</strong> để cập nhật lại nội dung theo góp ý và gửi duyệt lại.
+                </div>
+            @endunless
         </div>
     @endif
 
@@ -75,6 +97,9 @@
                             {{ $room->name ?? ('Phòng #' . $room->id) }}
                         </span>
                     @endif
+                    @if ($roomOccupied && $post->status !== 'published')
+                        <span class="badge bg-light text-dark border">Phòng đang cho thuê</span>
+                    @endif
                 </div>
 
                 <h1 class="post-title-main">{{ $post->title }}</h1>
@@ -91,11 +116,13 @@
 
             {{-- CÁC NÚT THAO TÁC --}}
             <div class="action-buttons-group">
-                <a href="{{ route('owner.rental-posts.edit', $post) }}" class="btn-primary-dark">
-                    <span>Chỉnh sửa</span>
-                </a>
+                @if ($canEdit)
+                    <a href="{{ route('owner.rental-posts.edit', $post) }}" class="btn-primary-dark">
+                        <span>{{ $post->status === 'hidden' && $post->moderation_state ? 'Sửa và gửi duyệt' : 'Chỉnh sửa' }}</span>
+                    </a>
+                @endif
 
-                @if ($post->status === 'hidden')
+                @if (!$roomOccupied && $post->status === 'hidden' && !$post->moderation_state)
                     <form action="{{ route('owner.rental-posts.resubmit', $post) }}"
                           method="POST"
                           class="m-0"
@@ -105,11 +132,11 @@
                             <span>Đăng lại tin</span>
                         </button>
                     </form>
-                @elseif ($post->status === 'published')
+                @elseif (!$roomOccupied && $post->status === 'published')
                     <form action="{{ route('owner.rental-posts.destroy', $post) }}"
                           method="POST"
                           class="m-0"
-                          onsubmit="return confirm('Bạn có chắc muốn ẩn tin đăng này không? Tin sẽ không còn hiển thị với người thuê nhưng bạn có thể đăng lại bất kỳ lúc nào.')">
+                          onsubmit="return confirm('Bạn muốn ẩn tin này? Để đăng lại, bạn cần gửi tin để admin duyệt.')">
                         @csrf
                         @method('DELETE')
                         <button type="submit" class="btn-soft-danger">
@@ -223,10 +250,12 @@
                 @else
                     <div class="empty-gallery-box">
                         <h6 class="fw-bold mb-1">Chưa có hình ảnh nào cho tin đăng này</h6>
-                        <p class="small text-muted mb-3">Hình ảnh thực tế giúp phòng trọ được thuê nhanh hơn và tăng độ tin cậy.</p>
-                        <a href="{{ route('owner.rental-posts.edit', $post) }}" class="btn btn-sm btn-outline-primary">
-                            + Tải ảnh lên ngay
-                        </a>
+                        @if ($canEdit)
+                            <p class="small text-muted mb-3">Hình ảnh thực tế giúp phòng trọ được thuê nhanh hơn và tăng độ tin cậy.</p>
+                            <a href="{{ route('owner.rental-posts.edit', $post) }}" class="btn btn-sm btn-outline-primary">
+                                + Tải ảnh lên ngay
+                            </a>
+                        @endif
                     </div>
                 @endif
             </div>
@@ -300,7 +329,7 @@
                     <div class="side-info-row">
                         <span class="side-info-label">Trạng thái phòng</span>
                         <span class="side-info-value">
-                            @switch($room?->status)
+                            @switch($roomOccupied ? 'rented' : $room?->status)
                                 @case('available')
                                     <span class="badge bg-success-subtle text-success border border-success-subtle">Còn trống</span>
                                     @break

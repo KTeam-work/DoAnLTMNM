@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -24,6 +25,23 @@ class Room extends Model
     public function contracts(): HasMany
     {
         return $this->hasMany(Contract::class);
+    }
+
+    public function activeContracts(): HasMany
+    {
+        return $this->contracts()->where('status', 'active');
+    }
+
+    public function scopeAvailableForPublicListing(Builder $query): Builder
+    {
+        return $query->where('status', 'available')
+            ->whereDoesntHave('activeContracts');
+    }
+
+    public function isOccupied(): bool
+    {
+        return $this->status === 'rented'
+            || ($this->active_contracts_exists ?? $this->activeContracts()->exists());
     }
 
     public function utilityReadings(): HasMany

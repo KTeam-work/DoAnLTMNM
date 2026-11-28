@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class OwnerContractController extends Controller{
@@ -495,15 +496,20 @@ class OwnerContractController extends Controller{
         }
 
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'min:2', 'max:100', 'regex:/^[\p{L}\p{M}]+(?:[ .\'-][\p{L}\p{M}]+)*$/u'],
             'identity_card' => ['required', 'regex:/^(?:[0-9]{9}|[0-9]{12})$/'],
-            'phone' => ['nullable', 'regex:/^0[0-9]{9}$/'],
-            'relationship' => ['nullable', 'string', 'max:50'],
+            'phone' => ['required', 'regex:/^0[0-9]{9}$/'],
+            'relationship' => ['required', 'string', 'max:50', Rule::in(['Bạn', 'Vợ/Chồng', 'Anh/Chị/Em', 'Người thân', 'Khác'])],
         ], [
             'name.required' => 'Vui lòng nhập họ và tên người ở cùng.',
+            'name.min' => 'Họ và tên phải có ít nhất 2 ký tự.',
+            'name.regex' => 'Họ và tên chỉ gồm chữ cái, khoảng trắng, dấu chấm, dấu nháy hoặc dấu gạch nối.',
             'identity_card.required' => 'Vui lòng nhập số CCCD.',
             'identity_card.regex' => 'Số CCCD phải gồm đúng 12 chữ số (hoặc CMND 9 chữ số), không được là số âm hay chứa chữ cái.',
+            'phone.required' => 'Vui lòng nhập số điện thoại người ở cùng.',
             'phone.regex' => 'Số điện thoại phải gồm đúng 10 chữ số, không được là số âm và phải bắt đầu bằng số 0.',
+            'relationship.required' => 'Vui lòng chọn mối quan hệ với người thuê chính.',
+            'relationship.in' => 'Mối quan hệ đã chọn không hợp lệ.',
         ]);
         $member = DB::transaction(function () use ($contract, $data) {
             $locked = Contract::query()->with(['room', 'tenant'])->lockForUpdate()->findOrFail($contract->id);
@@ -517,9 +523,9 @@ class OwnerContractController extends Controller{
                 $locked->members()->where('identity_card', $data['identity_card'])->exists()) {
                 throw ValidationException::withMessages(['identity_card' => 'CCCD/CMND này đã được sử dụng bởi người trong hợp đồng.']);
             }
-            $phone = $data['phone'] ?? null;
-            if ($phone && (($locked->tenant?->phone && $locked->tenant->phone === $phone) ||
-                $locked->members()->where('phone', $phone)->exists())) {
+            $phone = $data['phone'];
+            if (($locked->tenant?->phone && $locked->tenant->phone === $phone) ||
+                $locked->members()->where('phone', $phone)->exists()) {
                 throw ValidationException::withMessages(['phone' => 'Số điện thoại này đã được sử dụng bởi người trong hợp đồng.']);
             }
             return $locked->members()->create($data);

@@ -513,21 +513,26 @@
                             <hr class="my-3" style="border-color: #f1f5f9;">
                             <div class="add-member-section">
                                 <div class="fw-bold mb-2 text-dark" style="font-size: 13px;">+ Thêm người ở cùng phòng</div>
-                                <div class="text-muted small mb-2">CCCD/CMND và số điện thoại phải khác những người đã có trong hợp đồng.</div>
+                                <div class="text-muted small mb-2">SĐT và CCCD/CMND phải khác người thuê chính và người ở cùng trong hợp đồng này.</div>
                                 <form method="POST" action="{{ route('owner.contracts.members', $contract) }}" class="row g-2">
                                     @csrf
                                     <input type="hidden" name="action" value="add">
                                     <div class="col-12">
-                                        <input type="text" name="name" class="form-control form-control-sm" placeholder="Họ và tên *" value="{{ old('name') }}" required maxlength="100">
+                                        <input type="text" name="name" class="form-control form-control-sm" placeholder="Họ và tên *" value="{{ old('name') }}" required minlength="2" maxlength="100">
                                     </div>
                                     <div class="col-12">
-                                        <input type="text" name="identity_card" class="form-control form-control-sm" placeholder="Số CCCD / CMND *" value="{{ old('identity_card') }}" required maxlength="20">
+                                        <input type="text" name="identity_card" class="form-control form-control-sm" placeholder="Số CCCD / CMND *" value="{{ old('identity_card') }}" required maxlength="12" pattern="[0-9]{9}|[0-9]{12}" inputmode="numeric">
                                     </div>
                                     <div class="col-6">
-                                        <input type="text" name="phone" class="form-control form-control-sm" placeholder="Số điện thoại" value="{{ old('phone') }}" maxlength="20">
+                                        <input type="tel" name="phone" class="form-control form-control-sm" placeholder="Số điện thoại *" value="{{ old('phone') }}" maxlength="10" pattern="0[0-9]{9}" inputmode="numeric" required>
                                     </div>
                                     <div class="col-6">
-                                        <input type="text" name="relationship" class="form-control form-control-sm" placeholder="Quan hệ (bạn, em...)" value="{{ old('relationship') }}" maxlength="50">
+                                        <select name="relationship" class="form-select form-select-sm" required>
+                                            <option value="" disabled @selected(old('relationship') === null || old('relationship') === '')>-- Chọn quan hệ * --</option>
+                                            @foreach(['Bạn', 'Vợ/Chồng', 'Anh/Chị/Em', 'Người thân', 'Khác'] as $rel)
+                                                <option value="{{ $rel }}" @selected(old('relationship') === $rel)>{{ $rel }}</option>
+                                            @endforeach
+                                        </select>
                                     </div>
                                     <div class="col-12 mt-2">
                                         <button type="submit" class="btn-brand-save w-100">Lưu người ở cùng</button>

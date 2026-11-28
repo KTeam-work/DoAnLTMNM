@@ -150,6 +150,7 @@
                         class="form-control"
                         placeholder="Nhập họ và tên"
                         required
+                        minlength="2"
                         maxlength="100"
                     >
 
@@ -172,7 +173,7 @@
                         placeholder="VD: 079123456789"
                         required
                         maxlength="12"
-                        pattern="[0-9]{9,12}"
+                        pattern="[0-9]{9}|[0-9]{12}"
                         title="Số CCCD gồm 12 số (hoặc CMND 9 số), không chứa chữ cái hay số âm"
                         oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 12);"
                     >
@@ -184,7 +185,7 @@
                 <div class="col-md-6">
 
                     <label class="form-label">
-                        Số điện thoại
+                        Số điện thoại <span class="required">*</span>
                     </label>
 
                     <input
@@ -195,6 +196,7 @@
                         class="form-control"
                         placeholder="VD: 0901234567"
                         maxlength="10"
+                        required
                         pattern="0[0-9]{9}"
                         title="Số điện thoại gồm đúng 10 số, bắt đầu bằng 0 và không có số âm"
                         oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 10);"
@@ -207,15 +209,16 @@
                 <div class="col-md-6">
 
                     <label class="form-label">
-                        Quan hệ với người thuê chính
+                        Quan hệ với người thuê chính <span class="required">*</span>
                     </label>
 
                     <select
                         name="relationship"
                         class="form-select"
+                        required
                     >
 
-                        <option value="">
+                        <option value="" disabled @selected(old('relationship') === null || old('relationship') === '')>
                             -- Chọn quan hệ --
                         </option>
 

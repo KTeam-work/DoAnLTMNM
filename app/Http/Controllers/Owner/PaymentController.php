@@ -31,7 +31,7 @@ class PaymentController extends Controller
         if ($request->filled('status') && in_array($request->input('status'), ['pending', 'success', 'failed', 'cancelled'], true)) {
             $query->where('status', $request->input('status'));
         }
-        if ($request->filled('method') && in_array($request->input('method'), ['cash', 'bank_transfer', 'qr', 'online'], true)) {
+        if ($request->filled('method') && in_array($request->input('method'), ['cash', 'qr'], true)) {
             $query->where('method', $request->input('method'));
         }
 
@@ -41,6 +41,9 @@ class PaymentController extends Controller
             'pending' => (clone $query)->where('status', 'pending')->sum('amount'),
         ];
         $filters = $request->only(['month', 'status', 'method']);
+        if (! in_array($filters['method'] ?? '', ['cash', 'qr'], true)) {
+            unset($filters['method']);
+        }
 
         if (! $request->expectsJson()) {
             return view('owner.payments.index', compact('payments', 'stats', 'filters'));

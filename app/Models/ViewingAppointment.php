@@ -22,7 +22,6 @@ class ViewingAppointment extends Model
         'status',
         'owner_note',
         'confirmed_at',
-        'completed_at',
         'cancelled_at',
     ];
 
@@ -31,7 +30,6 @@ class ViewingAppointment extends Model
         return [
             'appointment_date' => 'date',
             'confirmed_at' => 'datetime',
-            'completed_at' => 'datetime',
             'cancelled_at' => 'datetime',
         ];
     }

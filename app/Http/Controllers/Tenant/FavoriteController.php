@@ -38,6 +38,8 @@ class FavoriteController extends Controller
                 ->latest('id')->with('images'),
         ])
             ->where('user_id', Auth::id())
+            ->whereHas('room', fn ($query) => $query->availableForPublicListing()
+                ->whereHas('property', fn ($property) => $property->where('status', 'active')))
             ->latest()
             ->get();
 
