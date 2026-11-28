@@ -55,7 +55,9 @@
 
             <div class="col-md-6">
               <label for="room_code_preview" class="form-label">Mã phòng</label>
-              <input id="room_code_preview" class="form-control bg-light" value="" placeholder="Chọn khu trọ để xem mã" readonly>
+              <input id="room_code_preview" class="form-control bg-light"
+                     value="{{ $properties->firstWhere('id', old('property_id'))?->next_room_code }}"
+                     placeholder="Chọn khu trọ để xem mã" readonly>
             </div>
 
             <div class="col-md-6">

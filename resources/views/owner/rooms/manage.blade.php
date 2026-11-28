@@ -116,8 +116,7 @@
                 <select id="statusFilter" class="filter-select" aria-label="Lọc trạng thái">
                     <option value="">Tất cả trạng thái</option>
                     <option value="available">Còn trống</option>
-                    <option value="rented">Đang thuê</option>
-                    <option value="pending">Đang chờ</option>
+                    <option value="rented">Đang cho thuê</option>
                     <option value="maintenance">Đang bảo trì</option>
                     <option value="hidden">Đang ẩn</option>
                 </select>
@@ -295,19 +294,26 @@
                                     </select>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label fw-semibold">Tên phòng <span class="text-danger">*</span></label>
-                                    <input name="name" value="{{ old('name') }}" class="form-control" placeholder="Ví dụ: Phòng 101" required>
+                                    <label for="modal_room_name" class="form-label fw-semibold">Tên phòng <span class="text-danger">*</span></label>
+                                    <input id="modal_room_name" name="name" value="{{ old('name') }}"
+                                           class="form-control @error('name') is-invalid @enderror" placeholder="Ví dụ: Phòng 101"
+                                           @error('name') aria-invalid="true" aria-describedby="modalRoomNameError" @enderror required>
+                                    @error('name')
+                                        <div id="modalRoomNameError" class="invalid-feedback">{{ $message }}</div>
+                                    @enderror
                                 </div>
                                 <div class="col-md-6">
                                     <label for="modal_room_code_preview" class="form-label fw-semibold">Mã phòng</label>
-                                    <input id="modal_room_code_preview" class="form-control bg-light" value="" placeholder="Chọn khu trọ để xem mã" readonly>
+                                    <input id="modal_room_code_preview" class="form-control bg-light"
+                                           value="{{ $properties->firstWhere('id', old('property_id'))?->next_room_code }}"
+                                           placeholder="Chọn khu trọ để xem mã" readonly>
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label fw-semibold">Trạng thái ban đầu</label>
                                     <select name="status" class="form-select">
-                                        <option value="available">Còn trống</option>
-                                        <option value="maintenance">Đang bảo trì</option>
-                                        <option value="hidden">Đang ẩn</option>
+                                        <option value="available" @selected(old('status', 'available') === 'available')>Còn trống</option>
+                                        <option value="maintenance" @selected(old('status') === 'maintenance')>Đang bảo trì</option>
+                                        <option value="hidden" @selected(old('status') === 'hidden')>Đang ẩn</option>
                                     </select>
                                 </div>
                                 <div class="col-md-4">
@@ -316,12 +322,12 @@
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label fw-semibold">Giá thuê (đ/tháng) <span class="text-danger">*</span></label>
-                                    <input id="modal_price" name="price" type="text" class="form-control" placeholder="Ví dụ: 3.000.000" required autocomplete="off">
+                                    <input id="modal_price" name="price" type="text" value="{{ old('price') }}" class="form-control" placeholder="Ví dụ: 3.000.000" required autocomplete="off">
                                     <div class="form-text text-primary fw-medium" id="modalPricePreview" style="font-size: 11.5px; min-height: 18px;"></div>
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label fw-semibold">Tiền đặt cọc (đ) <span class="text-danger">*</span></label>
-                                    <input id="modal_deposit" name="deposit" type="text" class="form-control" placeholder="Ví dụ: 3.000.000" required autocomplete="off">
+                                    <input id="modal_deposit" name="deposit" type="text" value="{{ old('deposit') }}" class="form-control" placeholder="Ví dụ: 3.000.000" required autocomplete="off">
                                     <div class="form-text text-primary fw-medium" id="modalDepositPreview" style="font-size: 11.5px; min-height: 18px;"></div>
                                     <div id="modalDepositError" class="text-danger small mt-1" style="display: none;">Tiền cọc không được lớn hơn tiền thuê.</div>
                                 </div>
@@ -377,7 +383,7 @@
                 var inp = document.getElementById(inpId);
                 var prev = document.getElementById(prevId);
                 if (!inp || !prev) return;
-                inp.addEventListener('input', function () {
+                function updateCurrency() {
                     var raw = inp.value.replace(/\D/g, '');
                     if (!raw) { prev.textContent = ''; return; }
                     var num = Number(raw);
@@ -389,10 +395,19 @@
                     } else {
                         prev.textContent = '≈ ' + num.toLocaleString('vi-VN') + ' đồng';
                     }
-                });
+                }
+                inp.addEventListener('input', updateCurrency);
+                updateCurrency();
             }
             setupCurFmt('modal_price', 'modalPricePreview');
             setupCurFmt('modal_deposit', 'modalDepositPreview');
+
+            @if ($errors->has('name') && old('property_id'))
+                const modal = document.getElementById('createRoomModal');
+                if (modal && window.bootstrap?.Modal) {
+                    window.bootstrap.Modal.getOrCreateInstance(modal).show();
+                }
+            @endif
         });
     </script>
 @endpush

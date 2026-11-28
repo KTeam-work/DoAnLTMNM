@@ -103,13 +103,12 @@ document.addEventListener('DOMContentLoaded', function () {
             pending: 'status-pending',
             confirmed: 'status-confirmed',
             rescheduled: 'status-pending',
-            completed: 'status-completed',
+            rejected: 'status-cancelled',
             cancelled: 'status-cancelled'
         };
 
-        statusElement.classList.add(
-            statusClassMap[data.status] || 'status-completed'
-        );
+        const statusClass = statusClassMap[data.status];
+        if (statusClass) statusElement.classList.add(statusClass);
 
         if (rescheduleFormBox) rescheduleFormBox.classList.add('d-none');
         if (rejectFormBox) {
@@ -152,7 +151,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const statusColors = {
         pending: '#d69e00',
         confirmed: '#23856d',
-        completed: '#718096',
+        rejected: '#cf6254',
         cancelled: '#cf6254'
     };
 

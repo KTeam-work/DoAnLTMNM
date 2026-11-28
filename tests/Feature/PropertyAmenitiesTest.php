@@ -25,12 +25,17 @@ class PropertyAmenitiesTest extends TestCase
         $two->amenities()->attach($amenity, ['status' => 'active', 'description' => 'B']);
         $room->amenities()->attach($amenity);
 
-        $this->actingAs($owner)->get(route('owner.amenities.index', ['property_id' => $one->id]))->assertOk()->assertSee('Máy lạnh')->assertDontSee('Nhà B');
+        $this->actingAs($owner)->get(route('owner.amenities.index', ['property_id' => $one->id]))
+            ->assertOk()->assertSee('Máy lạnh')->assertDontSee('Nhà B')
+            ->assertSee('Tìm tiện ích theo tên hoặc mô tả')->assertSee('js/tv3/services/catalog-filters.js')
+            ->assertDontSee('name="_method" value="DELETE"', false);
         $this->actingAs($owner)->get(route('owner.amenities.index', ['property_id' => $two->id]))->assertNotFound();
         $this->put(route('owner.amenities.update', $amenity), ['property_id' => $one->id, 'name' => 'Điều hòa', 'description' => 'A mới', 'status' => 'inactive'])->assertRedirect();
         $this->assertDatabaseHas('property_amenities', ['property_id' => $two->id, 'amenity_id' => $amenity->id, 'description' => 'B', 'status' => 'active']);
         $this->assertDatabaseHas('room_amenities', ['room_id' => $room->id, 'amenity_id' => $amenity->id]);
-        $this->delete(route('owner.amenities.destroy', $amenity), ['property_id' => $two->id])->assertNotFound();
+        $this->put(route('owner.amenities.update', $amenity), [
+            'property_id' => $two->id, 'name' => 'Máy lạnh', 'status' => 'inactive',
+        ])->assertNotFound();
         $this->assertDatabaseHas('room_amenities', ['room_id' => $room->id, 'amenity_id' => $amenity->id]);
     }
 
@@ -48,7 +53,7 @@ class PropertyAmenitiesTest extends TestCase
         $this->assertDatabaseMissing('rooms', ['property_id' => $one->id, 'name' => 'A1']);
     }
 
-    public function test_renaming_and_deleting_an_amenity_only_changes_rooms_in_the_selected_property(): void
+    public function test_renaming_and_deactivating_an_amenity_preserves_room_links(): void
     {
         $owner = User::factory()->create(['role' => 'owner', 'status' => 'active']);
         $one = Property::create(['owner_id' => $owner->id, 'name' => 'Nhà A', 'type' => 'rooming_house', 'address' => 'A', 'district' => 'Quận 1', 'ward' => 'P1']);
@@ -69,8 +74,13 @@ class PropertyAmenitiesTest extends TestCase
         $this->get(route('owner.rooms.create'))->assertOk()->assertSee('Máy lạnh');
         $this->get(route('owner.rooms.edit', $roomB))->assertOk()->assertSee('Máy lạnh');
 
-        $this->delete(route('owner.amenities.destroy', $renamed), ['property_id' => $one->id])->assertRedirect();
-        $this->assertDatabaseMissing('room_amenities', ['room_id' => $roomA->id, 'amenity_id' => $renamed->id]);
+        $this->deleteJson("/owner/amenities/{$renamed->id}", ['property_id' => $one->id])->assertStatus(405);
+        $this->put(route('owner.amenities.update', $renamed), [
+            'property_id' => $one->id, 'name' => 'Điều hòa', 'status' => 'inactive',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('property_amenities', ['property_id' => $one->id, 'amenity_id' => $renamed->id, 'status' => 'inactive']);
+        $this->assertDatabaseHas('room_amenities', ['room_id' => $roomA->id, 'amenity_id' => $renamed->id]);
         $this->assertDatabaseHas('room_amenities', ['room_id' => $roomB->id, 'amenity_id' => $amenity->id]);
+        $this->get(route('owner.rooms.create'))->assertOk()->assertDontSee('Điều hòa');
     }
 }

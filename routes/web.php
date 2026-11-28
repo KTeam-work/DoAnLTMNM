@@ -257,76 +257,12 @@ Route::middleware('auth')->group(function () {
         }
     })->name('admin.users.update-status');
 
-    Route::get('/admin/rental-posts', function () {
-
-        if (Auth::user()->role !== 'admin') {
-            abort(403);
-        }
-
-        return view('admin.rental-posts');
-    })->name('admin.rental-posts');
-
-    
-Route::patch('/admin/rental-posts/{post}/status', function (
-    \Illuminate\Http\Request $request,
-    \App\Models\RentalPost $post
-) {
-    abort_unless($request->user()->role === 'admin', 403);
-
-    $validated = $request->validate([
-        'status' => ['required', \Illuminate\Validation\Rule::in([
-            'draft', 'pending', 'published', 'rejected', 'hidden',
-        ])],
-        'rejection_reason' => ['nullable', 'string', 'max:500'],
-    ]);
-
-    if ($validated['status'] === 'rejected' &&
-        trim($validated['rejection_reason'] ?? '') === '') {
-        return back()
-            ->withErrors(['rejection_reason' => 'Vui lòng nhập lý do từ chối.'])
-            ->withInput();
-    }
-
-    $oldStatus = $post->status;
-    $post->status = $validated['status'];
-
-    if ($post->status === 'published') {
-        $post->published_at ??= now();
-        $post->rejection_reason = null;
-    } elseif ($post->status === 'rejected') {
-        $post->rejection_reason = trim($validated['rejection_reason']);
-    } else {
-        $post->rejection_reason = null;
-    }
-
-    $post->save();
-
-    // Bắn thông báo cho chủ trọ khi trạng thái tin đăng thay đổi
-    $ownerId = $post->room?->property?->owner_id;
-    if ($ownerId && $oldStatus !== $post->status) {
-        if ($post->status === 'rejected') {
-            \App\Models\Notification::notify(
-                userId: $ownerId,
-                title: 'Tin đăng bị từ chối phê duyệt',
-                message: 'Tin đăng "' . $post->title . '" đã bị từ chối. Lý do: ' . $post->rejection_reason,
-                type: 'rental_post',
-                referenceType: 'rental_post',
-                referenceId: $post->id
-            );
-        } elseif ($post->status === 'published') {
-            \App\Models\Notification::notify(
-                userId: $ownerId,
-                title: 'Tin đăng đã được duyệt',
-                message: 'Tin đăng "' . $post->title . '" đã được phê duyệt và hiển thị công khai.',
-                type: 'rental_post',
-                referenceType: 'rental_post',
-                referenceId: $post->id
-            );
-        }
-    }
-
-    return back()->with('success', 'Đã cập nhật trạng thái tin đăng.');
-})->name('admin.rental-posts.update-status');
+    Route::get('/admin/rental-posts', [\App\Http\Controllers\Admin\RentalPostController::class, 'index'])
+        ->name('admin.rental-posts');
+    Route::get('/admin/rental-posts/{post}', [\App\Http\Controllers\Admin\RentalPostController::class, 'show'])
+        ->name('admin.rental-posts.show');
+    Route::patch('/admin/rental-posts/{post}/status', [\App\Http\Controllers\Admin\RentalPostController::class, 'updateStatus'])
+        ->name('admin.rental-posts.update-status');
 
 
     Route::get('/admin/statistics', function () {
@@ -728,11 +664,6 @@ Route::put(
     [OwnerServiceController::class, 'update']
 )->name('owner.services.update');
 
-Route::delete(
-    '/owner/services/{service?}',
-    [OwnerServiceController::class, 'destroy']
-)->name('owner.services.destroy');
-
 /*
 |--------------------------------------------------------------------------
 | OWNER - TIỆN ÍCH PHÒNG TRỌ (AMENITIES)
@@ -741,7 +672,6 @@ Route::delete(
 Route::get('/owner/amenities', [OwnerAmenityController::class, 'index'])->name('owner.amenities.index');
 Route::post('/owner/amenities', [OwnerAmenityController::class, 'store'])->name('owner.amenities.store');
 Route::put('/owner/amenities/{amenity}', [OwnerAmenityController::class, 'update'])->name('owner.amenities.update');
-Route::delete('/owner/amenities/{amenity}', [OwnerAmenityController::class, 'destroy'])->name('owner.amenities.destroy');
 
 
 /*

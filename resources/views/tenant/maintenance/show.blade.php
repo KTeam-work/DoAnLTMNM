@@ -158,6 +158,11 @@
             <div class="timeline-dot"></div>
             <div class="timeline-content">
               <div class="fw-bold" style="font-size: 14px;">Yêu cầu đã bị từ chối</div>
+              @if($maintenance->owner_note)
+              <div class="mt-2 p-2 rounded" style="background: #fff1f2; border-left: 3px solid #dc2626; font-size: 13px;">
+                <strong>Lý do từ chối:</strong> {{ $maintenance->owner_note }}
+              </div>
+              @endif
             </div>
           </li>
           @else

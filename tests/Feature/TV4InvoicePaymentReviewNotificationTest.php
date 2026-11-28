@@ -386,6 +386,90 @@ class TV4InvoicePaymentReviewNotificationTest extends TestCase
         ])->assertNotFound();
     }
 
+    public function test_owner_rejection_requires_reason_and_shows_it_to_tenant(): void
+    {
+        [$owner, , $room] = $this->makeOwner();
+        $tenant = User::factory()->create(['role' => 'tenant', 'status' => 'active']);
+        $contract = $this->makeContract($owner, $tenant, $room);
+        $ticket = \App\Models\MaintenanceRequest::query()->create([
+            'contract_id' => $contract->id,
+            'room_id' => $room->id,
+            'tenant_id' => $tenant->id,
+            'title' => 'Vòi nước hỏng',
+            'description' => 'Vòi bị rò nước',
+            'priority' => 'medium',
+            'status' => 'pending',
+        ]);
+
+        $this->actingAs($owner)
+            ->get(route('owner.maintenance.index'))
+            ->assertOk()
+            ->assertSee('rejectRepairReason')
+            ->assertSee('Lý do từ chối');
+
+        $this->put(route('owner.maintenance.status', $ticket->id), [
+            'status' => 'rejected',
+        ])->assertSessionHasErrors('owner_note');
+        $this->assertSame('pending', $ticket->fresh()->status);
+
+        $reason = 'Sự cố này không thuộc hạng mục sửa chữa của chủ trọ.';
+        $this->put(route('owner.maintenance.status', $ticket->id), [
+            'status' => 'rejected',
+            'owner_note' => $reason,
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('maintenance_requests', [
+            'id' => $ticket->id,
+            'status' => 'rejected',
+            'owner_note' => $reason,
+        ]);
+        $notification = \App\Models\Notification::query()
+            ->where('user_id', $tenant->id)
+            ->where('reference_id', $ticket->id)
+            ->firstOrFail();
+        $this->assertStringContainsString($reason, $notification->message);
+
+        $this->actingAs($tenant)
+            ->get(route('tenant.maintenance.show', $ticket->id))
+            ->assertOk()
+            ->assertSee('Lý do từ chối')
+            ->assertSee($reason);
+    }
+
+    public function test_owner_maintenance_notification_links_to_owner_detail(): void
+    {
+        [$owner, , $room] = $this->makeOwner();
+        $tenant = User::factory()->create(['role' => 'tenant', 'status' => 'active']);
+        $contract = $this->makeContract($owner, $tenant, $room);
+        $ticket = \App\Models\MaintenanceRequest::query()->create([
+            'contract_id' => $contract->id,
+            'room_id' => $room->id,
+            'tenant_id' => $tenant->id,
+            'title' => 'Điều hòa hư',
+            'description' => 'Không làm mát',
+            'priority' => 'high',
+            'status' => 'pending',
+        ]);
+        \App\Models\Notification::notify(
+            $owner->id,
+            'Yêu cầu sửa chữa mới',
+            'Khách thuê vừa báo cáo sự cố.',
+            'maintenance',
+            'maintenance',
+            $ticket->id
+        );
+
+        $this->actingAs($owner)
+            ->get(route('owner.notifications.index'))
+            ->assertOk()
+            ->assertSee(route('owner.maintenance.show', $ticket->id), false)
+            ->assertDontSee(route('tenant.maintenance.show', $ticket->id), false);
+
+        $this->get(route('owner.maintenance.show', $ticket->id))
+            ->assertOk()
+            ->assertSee('Điều hòa hư');
+    }
+
     public function test_owner_can_start_a_tenant_maintenance_request(): void
     {
         [$owner, , $room] = $this->makeOwner();

@@ -33,7 +33,8 @@ class ChatController extends Controller
     {
         abort_unless($request->user()->role === 'tenant', 403);
         $room->load('property.owner');
-        abort_unless($room->status === 'available' && $room->property?->status === 'active' && $room->property->owner?->role === 'owner'
+        abort_unless($room->status === 'available' && !$room->activeContracts()->exists()
+            && $room->property?->status === 'active' && $room->property->owner?->role === 'owner'
             && $room->rentalPosts()->where('status', 'published')->where(fn ($q) => $q->whereNull('expired_at')->orWhere('expired_at', '>', now()))->exists(), 404);
         $conversation = Conversation::firstOrCreate(['room_id' => $room->id, 'tenant_id' => $request->user()->id, 'owner_id' => $room->property->owner_id]);
         return redirect()->route('chat.show', $conversation);

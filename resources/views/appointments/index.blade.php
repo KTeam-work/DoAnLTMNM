@@ -153,10 +153,6 @@
                     <span class="tab-label">Đã xác nhận</span>
                     <span class="tab-count">{{ $confirmedCount }}</span>
                 </button>
-                <button type="button" class="segmented-tab" data-status="completed">
-                    <span class="tab-label">Đã xem phòng</span>
-                    <span class="tab-count">{{ $completedCount }}</span>
-                </button>
             </div>
         </div>
 
@@ -324,10 +320,6 @@
                     </option>
 
                     <option>
-                        Đã xem phòng
-                    </option>
-
-                    <option>
                         Đã từ chối
                     </option>
 
@@ -411,7 +403,6 @@
                                     'pending' => ['Chờ xác nhận', 'pending'],
                                     'confirmed' => ['Đã xác nhận', 'occupied'],
                                     'rescheduled' => ['Đề xuất giờ khác', 'new'],
-                                    'completed' => ['Đã xem phòng', 'resolved'],
                                     'rejected' => ['Đã từ chối', 'overdue'],
                                     'cancelled' => [$isRejectedByOwner ? 'Đã từ chối' : 'Đã hủy', 'overdue'],
                                 ];

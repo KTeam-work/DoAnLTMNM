@@ -9,10 +9,12 @@ use App\Models\Property;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Normalizer;
 
 
 class OwnerRoomController extends Controller
@@ -28,10 +30,7 @@ class OwnerRoomController extends Controller
             ->orderBy('name')
             ->get();
 
-        $properties = \App\Models\Property::where(
-            'owner_id',
-            $owner->id
-        )->orderBy('name')->get();
+        $properties = $this->propertiesWithRoomCodePreview($owner);
 
         return view('owner.rooms.manage', compact(
             'rooms',
@@ -42,23 +41,12 @@ class OwnerRoomController extends Controller
     public function create(Request $request)
     {
         $owner = $this->actingOwner($request);
-        $properties = Property::query()
-            ->where('owner_id', $owner->id)
-            ->orderBy('name')
-            ->get(['id', 'name', 'district', 'status']);
+        $properties = $this->propertiesWithRoomCodePreview($owner);
 
         $amenityProperties = DB::table('property_amenities')->join('properties', 'properties.id', '=', 'property_amenities.property_id')
             ->where('properties.owner_id', $owner->id)->where('property_amenities.status', 'active')
             ->get(['property_amenities.amenity_id', 'property_amenities.property_id'])->groupBy('amenity_id');
         $amenities = Amenity::whereIn('id', $amenityProperties->keys())->orderBy('name')->get();
-
-        $existingCodes = Room::query()->whereNotNull('room_code')->pluck('room_code');
-        foreach ($properties as $property) {
-            $property->setAttribute(
-                'next_room_code',
-                $this->nextRoomCode($this->roomCodePrefix($property->district), $existingCodes)
-            );
-        }
 
         return view('owner.rooms.create', compact('properties', 'amenities', 'amenityProperties'));
     }
@@ -75,29 +63,10 @@ class OwnerRoomController extends Controller
             'deposit' => $cleanDeposit !== '' ? $cleanDeposit : null,
         ]);
 
-        $propertyId = $request->input('property_id');
-        $floor = $request->input('floor');
-
-        $duplicateMsg = ($floor !== null && $floor !== '')
-            ? "Tên phòng này đã tồn tại ở tầng {$floor} trong khu trọ này. Vui lòng đặt tên khác."
-            : "Tên phòng này đã tồn tại trong khu trọ này. Vui lòng đặt tên khác.";
-
         $data = $request->validate([
             'property_id' => ['required', 'integer', 'exists:properties,id'],
             'floor' => ['nullable', 'integer', 'min:0'],
-            'name' => [
-                'required',
-                'string',
-                'max:100',
-                Rule::unique('rooms', 'name')->where(function ($query) use ($propertyId, $floor) {
-                    $query->where('property_id', $propertyId);
-                    if ($floor !== null && $floor !== '') {
-                        $query->where('floor', $floor);
-                    } else {
-                        $query->whereNull('floor');
-                    }
-                }),
-            ],
+            'name' => ['required', 'string', 'max:100'],
             'area' => ['required', 'numeric', 'min:0.01'],
             'price' => ['required', 'numeric', 'min:0'],
             'deposit' => ['required', 'numeric', 'min:0', 'lte:price'],
@@ -110,7 +79,6 @@ class OwnerRoomController extends Controller
             'property_id.required' => 'Vui lòng chọn khu trọ.',
             'property_id.exists' => 'Khu trọ không tồn tại trong hệ thống.',
             'name.required' => 'Vui lòng nhập tên phòng.',
-            'name.unique' => $duplicateMsg,
             'price.required' => 'Vui lòng nhập giá thuê phòng.',
             'price.numeric' => 'Giá thuê phải là một số hợp lệ.',
             'price.min' => 'Giá thuê không được nhỏ hơn 0.',
@@ -142,6 +110,8 @@ class OwnerRoomController extends Controller
                 ->lockForUpdate()
                 ->get(['id']);
 
+            $this->validateRoomName($property, $data);
+
             $prefix = $this->roomCodePrefix($property->district);
             // Continue numbering from existing codes that used either "_" or "-".
             $room = Room::query()->create([
@@ -156,9 +126,26 @@ class OwnerRoomController extends Controller
             if (!empty($amenityIds)) {
                 $room->amenities()->sync($amenityIds);
             }
-        });
+        }, 3);
 
         return redirect()->route('owner.rooms.index')->with('success', 'Tạo phòng thành công.');
+    }
+
+    private function propertiesWithRoomCodePreview(User $owner): Collection
+    {
+        $properties = $owner->properties()->orderBy('name')->get(['id', 'name', 'district', 'status']);
+        if ($properties->isEmpty()) {
+            return $properties;
+        }
+
+        $existingCodes = Room::query()->whereNotNull('room_code')->pluck('room_code');
+        $previews = [];
+        foreach ($properties as $property) {
+            $prefix = $this->roomCodePrefix($property->district);
+            $property->next_room_code = $previews[$prefix] ??= $this->nextRoomCode($prefix, $existingCodes);
+        }
+
+        return $properties;
     }
 
     private function roomCodePrefix(string $district): string
@@ -271,31 +258,10 @@ class OwnerRoomController extends Controller
             'deposit' => $cleanDeposit !== '' ? $cleanDeposit : null,
         ]);
 
-        $propertyId = $request->input('property_id');
-        $floor = $request->input('floor');
-
-        $duplicateMsg = ($floor !== null && $floor !== '')
-            ? "Tên phòng này đã tồn tại ở tầng {$floor} trong khu trọ này. Vui lòng đặt tên khác."
-            : "Tên phòng này đã tồn tại trong khu trọ này. Vui lòng đặt tên khác.";
-
         $data = $request->validate([
             'property_id' => ['required', 'integer', 'exists:properties,id'],
             'floor' => ['nullable', 'integer', 'min:0'],
-            'name' => [
-                'required',
-                'string',
-                'max:100',
-                Rule::unique('rooms', 'name')
-                    ->where(function ($query) use ($propertyId, $floor) {
-                        $query->where('property_id', $propertyId);
-                        if ($floor !== null && $floor !== '') {
-                            $query->where('floor', $floor);
-                        } else {
-                            $query->whereNull('floor');
-                        }
-                    })
-                    ->ignore($room->id),
-            ],
+            'name' => ['required', 'string', 'max:100'],
             'area' => ['required', 'numeric', 'min:0.01'],
             'price' => ['required', 'numeric', 'min:0'],
             'deposit' => ['required', 'numeric', 'min:0', 'lte:price'],
@@ -309,7 +275,6 @@ class OwnerRoomController extends Controller
             'amenities.*' => ['integer', 'exists:amenities,id'],
         ], [
             'name.required' => 'Vui lòng nhập tên phòng.',
-            'name.unique' => $duplicateMsg,
             'price.required' => 'Vui lòng nhập giá thuê phòng.',
             'price.numeric' => 'Giá thuê phải là một số hợp lệ.',
             'deposit.required' => 'Vui lòng nhập tiền đặt cọc.',
@@ -319,23 +284,52 @@ class OwnerRoomController extends Controller
         $amenityIds = $request->input('amenities', []);
         unset($data['amenities']);
 
-        // Không được chuyển phòng sang nhà trọ của chủ khác.
-        abort_unless(
-            Property::query()
-                ->whereKey($data['property_id'])
-                ->where('owner_id', $owner->id)
-                ->exists(),
-            404
-        );
-
-        $this->validatePropertyAmenities($room->property, $amenityIds, $room);
-
-        $room->update($data);
-        $room->amenities()->sync($amenityIds);
+        DB::transaction(function () use ($room, $owner, $data, $amenityIds) {
+            $property = $owner->properties()->lockForUpdate()->findOrFail($room->property_id);
+            $currentRoom = $property->rooms()->lockForUpdate()->findOrFail($room->id);
+            $this->validateRoomName($property, $data, $currentRoom);
+            $this->validatePropertyAmenities($property, $amenityIds, $currentRoom);
+            $currentRoom->update($data);
+            $currentRoom->amenities()->sync($amenityIds);
+        }, 3);
 
         return redirect()
             ->route('owner.rooms.index')
             ->with('success', 'Cập nhật phòng thành công.');
+    }
+
+    private function validateRoomName(Property $property, array $data, ?Room $room = null): void
+    {
+        $floor = array_key_exists('floor', $data) ? $data['floor'] : $room?->floor;
+        $floor = $floor === null ? null : (int) $floor;
+        $name = $this->normalizeRoomName($data['name']);
+        if ($room && $floor === ($room->floor === null ? null : (int) $room->floor)
+            && $name === $this->normalizeRoomName($room->name)) {
+            return;
+        }
+
+        $duplicate = $property->rooms()
+            ->when($room, fn ($query) => $query->whereKeyNot($room->id))
+            ->when($floor !== null, fn ($query) => $query->where(fn ($floors) => $floors
+                ->where('floor', $floor)->orWhereNull('floor')))
+            ->pluck('name')
+            ->contains(fn (string $existing) => $this->normalizeRoomName($existing) === $name);
+
+        if ($duplicate) {
+            throw ValidationException::withMessages([
+                'name' => $floor === null
+                    ? 'Tên phòng này đã tồn tại trong khu trọ. Hãy khai báo tầng nếu đây là phòng ở tầng khác hoặc đổi tên phòng.'
+                    : 'Tên phòng này đã tồn tại ở tầng đã chọn hoặc ở phòng chưa khai báo tầng.',
+            ]);
+        }
+    }
+
+    private function normalizeRoomName(string $name): string
+    {
+        $name = Str::lower(trim($name));
+        $name = Normalizer::normalize($name, Normalizer::FORM_D) ?: $name;
+
+        return str_replace('đ', 'd', preg_replace('/\p{Mn}/u', '', $name) ?? $name);
     }
 
     private function validatePropertyAmenities(Property $property, array $ids, ?Room $room = null): void

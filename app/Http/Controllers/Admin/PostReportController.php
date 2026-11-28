@@ -5,8 +5,15 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Notification;
 use App\Models\PostReport;
+use App\Models\RentalPost;
+use App\Models\User;
+use App\Services\ResendService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class PostReportController extends Controller
 {
@@ -42,21 +49,33 @@ class PostReportController extends Controller
         $ownerIds = $reports->pluck('rentalPost.room.property.owner.id')->filter()->unique();
         $ownerStats = [];
         if ($ownerIds->isNotEmpty()) {
-            $stats = PostReport::query()
+            $ownerReports = PostReport::query()
                 ->join('rental_posts', 'post_reports.rental_post_id', '=', 'rental_posts.id')
                 ->join('rooms', 'rental_posts.room_id', '=', 'rooms.id')
                 ->join('properties', 'rooms.property_id', '=', 'properties.id')
-                ->whereIn('properties.owner_id', $ownerIds)
-                ->selectRaw('properties.owner_id, 
-                    COUNT(post_reports.id) as total_reports, 
-                    SUM(CASE WHEN post_reports.status = "resolved" THEN 1 ELSE 0 END) as resolved_count,
-                    SUM(CASE WHEN post_reports.status = "pending" THEN 1 ELSE 0 END) as pending_count')
-                ->groupBy('properties.owner_id')
-                ->get()
-                ->keyBy('owner_id');
+                ->whereIn('properties.owner_id', $ownerIds);
+            $incidents = (clone $ownerReports)->where('post_reports.status', 'resolved')
+                ->select('properties.owner_id', 'post_reports.rental_post_id', 'post_reports.publication_cycle')
+                ->distinct();
+            $resolvedCounts = DB::query()->fromSub($incidents, 'confirmed_incidents')
+                ->selectRaw('owner_id, COUNT(*) as resolved_count')->groupBy('owner_id')
+                ->pluck('resolved_count', 'owner_id');
 
-            $ownerStats = $stats->toArray();
+            $ownerStats = $ownerReports
+                ->selectRaw("properties.owner_id, COUNT(*) as total_reports,
+                    SUM(CASE WHEN post_reports.status IN ('pending', 'investigating') THEN 1 ELSE 0 END) as pending_count")
+                ->groupBy('properties.owner_id')->get()->keyBy('owner_id')
+                ->map(fn ($stats, $ownerId) => [
+                    'total_reports' => $stats->total_reports,
+                    'pending_count' => $stats->pending_count,
+                    'resolved_count' => $resolvedCounts[$ownerId] ?? 0,
+                ])->all();
         }
+
+        $sanctionedIncidents = PostReport::whereIn('rental_post_id', $reports->pluck('rental_post_id'))
+            ->where('status', 'resolved')->where('action_taken', '!=', 'none')
+            ->get(['rental_post_id', 'publication_cycle'])
+            ->mapWithKeys(fn (PostReport $report) => [$report->rental_post_id . ':' . $report->publication_cycle => true]);
 
         $counts = [
             'all' => PostReport::count(),
@@ -66,7 +85,7 @@ class PostReportController extends Controller
             'dismissed' => PostReport::where('status', 'dismissed')->count(),
         ];
 
-        return view('admin.reports', compact('reports', 'counts', 'status', 'reason', 'query', 'ownerStats'));
+        return view('admin.reports', compact('reports', 'counts', 'status', 'reason', 'query', 'ownerStats', 'sanctionedIncidents'));
     }
 
     /**
@@ -74,220 +93,221 @@ class PostReportController extends Controller
      */
     public function update(Request $request, int $id)
     {
-        abort_unless(Auth::check() && Auth::user()->role === 'admin', 403);
+        abort_unless($request->user()->role === 'admin', 403);
 
-        $report = PostReport::with(['rentalPost.room.property.owner', 'reporter'])->findOrFail($id);
-
+        $report = PostReport::with('rentalPost.room.property')->findOrFail($id);
         $validated = $request->validate([
-            'status' => ['required', 'in:pending,investigating,resolved,dismissed'],
-            'action_taken' => ['required', 'in:none,post_hidden,owner_warned,owner_banned'],
+            'status' => ['required', 'in:investigating,resolved,dismissed'],
+            'action_taken' => ['nullable', 'in:none,post_hidden,owner_warned,owner_banned'],
             'admin_note' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $actionTaken = $validated['action_taken'];
-        $post = $report->rentalPost;
-        $owner = $post?->room?->property?->owner;
-        $adminNote = trim($validated['admin_note'] ?? '');
+        $nextStatus = $validated['status'];
+        $action = $validated['action_taken'] ?? 'none';
+        $note = trim($validated['admin_note'] ?? '');
+        $ownerId = $report->rentalPost?->room?->property?->owner_id;
 
-        // 1. Tính số lần vi phạm đã xác nhận trước đây của chủ trọ này (không tính report hiện tại)
-        $previousViolationsCount = 0;
-        if ($owner) {
-            $previousViolationsCount = PostReport::query()
-                ->whereHas('rentalPost.room.property', fn ($q) => $q->where('owner_id', $owner->id))
-                ->where('id', '!=', $report->id)
-                ->where('status', 'resolved')
-                ->count();
-        }
+        [$autoBanned, $lockedOwner] = DB::transaction(function () use ($report, $ownerId, $nextStatus, $action, $note, $request) {
+            $owner = $ownerId ? User::lockForUpdate()->findOrFail($ownerId) : null;
+            $post = RentalPost::lockForUpdate()->findOrFail($report->rental_post_id);
+            $report = PostReport::lockForUpdate()->findOrFail($report->id);
+            $this->validateTransition($report, $nextStatus, $action, $note);
 
-        $isNowResolved = $validated['status'] === 'resolved';
-        $cumulativeViolations = $isNowResolved ? ($previousViolationsCount + 1) : $previousViolationsCount;
-        $autoBanned = false;
+            $autoBanned = false;
+            if ($nextStatus === 'resolved') {
+                [$action, $autoBanned] = $this->resolveViolation($report, $post, $owner, $action, $note);
+            } elseif ($nextStatus === 'investigating' && $action === 'post_hidden') {
+                if ($post->status !== 'published' || $post->publication_cycle !== $report->publication_cycle) {
+                    throw ValidationException::withMessages(['action_taken' => 'Chỉ tạm ẩn tin đang hiển thị của đợt đăng được báo cáo.']);
+                }
 
-        // 2. CƠ CHẾ BẬC THANG / 3 GẬY: Nếu đạt từ 3 lần vi phạm được xác nhận -> TỰ ĐỘNG KHÓA VĨNH VIỄN
-        if ($isNowResolved && $owner && $cumulativeViolations >= 3) {
-            $actionTaken = 'owner_banned';
-            $autoBanned = true;
-        }
-
-        // 3. Thực thi chế tài xử lý
-        if ($actionTaken === 'post_hidden' && $post) {
-            $post->update(['status' => 'hidden']);
-        } elseif ($actionTaken === 'owner_banned') {
-            if ($owner) {
-                // Khóa tài khoản chủ trọ
-                $owner->update(['status' => 'inactive']);
-                // TỰ ĐỘNG ẨN TOÀN BỘ tất cả tin đăng của chủ trọ này để ngăn ngừa lừa đảo diện rộng
-                \App\Models\RentalPost::query()
-                    ->whereHas('room.property', fn ($q) => $q->where('owner_id', $owner->id))
-                    ->where('status', '!=', 'hidden')
-                    ->update(['status' => 'hidden']);
-            } elseif ($post) {
-                $post->update(['status' => 'hidden']);
+                $this->hidePost($post, RentalPost::AWAITING_REVIEW, $note);
+                if ($owner) {
+                    Notification::notify(
+                        $owner->id,
+                        'Tin đăng tạm ẩn chờ xác minh',
+                        "Tin đăng \"{$post->title}\" đã được tạm ẩn. Lý do: {$note}. Vui lòng theo dõi kết quả.",
+                        'warning',
+                        'rental_post',
+                        $post->id
+                    );
+                }
             }
-        }
 
-        $report->update([
-            'status' => $validated['status'],
-            'action_taken' => $actionTaken,
-            'admin_note' => $adminNote !== '' ? $adminNote : null,
-            'handler_id' => Auth::id(),
-            'resolved_at' => in_array($validated['status'], ['resolved', 'dismissed']) ? now() : null,
-        ]);
+            $starting = $report->status === 'pending';
+            $report->update([
+                'status' => $nextStatus,
+                'action_taken' => $action,
+                'admin_note' => $note !== '' ? $note : null,
+                'handler_id' => $request->user()->id,
+                'resolved_at' => $nextStatus === 'investigating' ? null : now(),
+            ]);
 
-        // 4. Tự động gửi thông báo cho CHỦ TRỌ
-        if ($owner) {
-            $postTitle = $post ? $post->title : 'Tin đăng';
-            $reasonText = $report->reason_label;
-
-            if ($autoBanned) {
-                $msg = "Tài khoản của bạn đã bị KHÓA TỰ ĐỘNG do tích lũy {$cumulativeViolations} lần vi phạm quy chuẩn cộng đồng liên quan đến tin đăng \"{$postTitle}\" ({$reasonText}). Toàn bộ tin đăng của bạn đã được gỡ khỏi hệ thống.";
-                if ($adminNote !== '') {
-                    $msg .= " Ghi chú từ BQT: {$adminNote}";
-                }
-
-                Notification::notify(
-                    $owner->id,
-                    'Tài khoản đã bị khóa do tái phạm nhiều lần',
-                    $msg,
-                    'danger',
-                    'user',
-                    $owner->id
-                );
-            } elseif ($actionTaken === 'post_hidden') {
-                $msg = "Tin đăng \"{$postTitle}\" đã bị Ban quản trị ẩn do vi phạm quy chuẩn cộng đồng ({$reasonText}).";
-                if ($adminNote !== '') {
-                    $msg .= " Ghi chú từ BQT: {$adminNote}";
-                } else {
-                    $msg .= " Vui lòng kiểm tra và chỉnh sửa nội dung đúng quy định để được kích hoạt lại.";
-                }
-
-                Notification::notify(
-                    $owner->id,
-                    'Tin đăng đã bị ẩn do vi phạm',
-                    $msg,
-                    'warning',
-                    'rental_post',
-                    $post?->id
-                );
-            } elseif ($actionTaken === 'owner_warned') {
-                $msg = "Tin đăng \"{$postTitle}\" của bạn vừa nhận cảnh cáo từ Ban quản trị ({$reasonText}). Đây là vi phạm lần thứ {$cumulativeViolations}.";
-                if ($adminNote !== '') {
-                    $msg .= " Ghi chú từ BQT: {$adminNote}";
-                } else {
-                    $msg .= " Lưu ý: Nếu tiếp tục vi phạm (đạt 3 lần), tài khoản sẽ bị tự động khóa vĩnh viễn và gỡ bỏ toàn bộ bài đăng.";
-                }
-
-                Notification::notify(
-                    $owner->id,
-                    "Cảnh cáo vi phạm quy định đăng tin (Lần {$cumulativeViolations})",
-                    $msg,
-                    'warning',
-                    'rental_post',
-                    $post?->id
-                );
-            } elseif ($actionTaken === 'owner_banned') {
-                $msg = "Tài khoản của bạn đã bị tạm khóa do vi phạm nghiêm trọng quy chế hệ thống liên quan đến tin đăng \"{$postTitle}\" ({$reasonText}). Toàn bộ các tin đăng đã được gỡ bỏ.";
-                if ($adminNote !== '') {
-                    $msg .= " Ghi chú từ BQT: {$adminNote}";
-                }
-
-                Notification::notify(
-                    $owner->id,
-                    'Tài khoản đã bị tạm khóa',
-                    $msg,
-                    'danger',
-                    'user',
-                    $owner->id
-                );
-            } elseif ($adminNote !== '' && in_array($validated['status'], ['investigating', 'resolved'])) {
-                // Nhắc nhở nếu admin có để lại lời nhắn
-                Notification::notify(
-                    $owner->id,
-                    'Thông báo từ BQT về tin đăng',
-                    "Ban quản trị gửi thông báo liên quan đến tin đăng \"{$postTitle}\": {$adminNote}",
-                    'general',
-                    'rental_post',
-                    $post?->id
-                );
+            if ($starting || $report->isClosed()) {
+                $this->notifyReporter($report, $post, $note);
             }
-        }
 
-        // 5. Tự động gửi thông báo kết quả & tiến độ cho NGƯỜI BÁO CÁO (Khách thuê)
-        if ($report->reporter_id) {
-            $postTitle = $post ? $post->title : 'tin đăng';
-            $code = $report->report_code;
+            return [$autoBanned, $action === 'owner_banned' ? $owner : null];
+        }, 3);
 
-            if ($validated['status'] === 'resolved') {
-                $actionDesc = match ($actionTaken) {
-                    'post_hidden' => 'đã ẩn tin đăng vi phạm',
-                    'owner_warned' => 'đã gửi cảnh cáo vi phạm đến chủ nhà',
-                    'owner_banned' => $autoBanned
-                        ? "đã khóa vĩnh viễn tài khoản chủ trọ do tái phạm {$cumulativeViolations} lần và gỡ toàn bộ tin đăng"
-                        : 'đã khóa tài khoản chủ nhà vi phạm và gỡ toàn bộ tin đăng',
-                    default => 'đã tiếp nhận và xử lý vi phạm',
-                };
-                $msg = "Báo cáo #{$code} của bạn về tin \"{$postTitle}\" đã được Ban quản trị giải quyết ({$actionDesc}).";
-                if ($adminNote !== '') {
-                    $msg .= " Phản hồi từ BQT: {$adminNote}";
-                } else {
-                    $msg .= " Cảm ơn bạn đã đồng hành giữ gìn cộng đồng Trọ Ơi an toàn!";
-                }
-
-                Notification::notify(
-                    $report->reporter_id,
-                    'Báo cáo vi phạm đã được giải quyết',
-                    $msg,
-                    'success',
-                    'report',
-                    $report->id
-                );
-            } elseif ($validated['status'] === 'investigating') {
-                $msg = "Báo cáo #{$code} của bạn về tin \"{$postTitle}\" đang được Ban quản trị tiến hành xác minh và làm việc với chủ trọ.";
-                if ($adminNote !== '') {
-                    $msg .= " Phản hồi từ BQT: {$adminNote}";
-                }
-
-                Notification::notify(
-                    $report->reporter_id,
-                    'Báo cáo vi phạm đang được xác minh',
-                    $msg,
-                    'info',
-                    'report',
-                    $report->id
-                );
-            } elseif ($validated['status'] === 'dismissed') {
-                $msg = "Báo cáo #{$code} của bạn về tin \"{$postTitle}\" đã được Ban quản trị xem xét. Tin đăng chưa phát hiện vi phạm hoặc đã được chủ nhà điều chỉnh hợp lệ.";
-                if ($adminNote !== '') {
-                    $msg .= " Phản hồi từ BQT: {$adminNote}";
-                }
-
-                Notification::notify(
-                    $report->reporter_id,
-                    'Kết quả xác minh báo cáo vi phạm',
-                    $msg,
-                    'info',
-                    'report',
-                    $report->id
-                );
-            } elseif ($adminNote !== '') {
-                // Trường hợp vẫn chờ xử lý nhưng BQT có ghi chú phản hồi
-                Notification::notify(
-                    $report->reporter_id,
-                    'Phản hồi từ Ban quản trị về báo cáo',
-                    "Ban quản trị gửi phản hồi liên quan đến báo cáo #{$code} (\"{$postTitle}\"): {$adminNote}",
-                    'general',
-                    'report',
-                    $report->id
-                );
-            }
-        }
-
-        $successMsg = 'Đã cập nhật xử lý báo cáo vi phạm #' . $report->report_code . '!';
+        $message = "Đã cập nhật báo cáo #{$report->report_code}.";
         if ($autoBanned) {
-            $successMsg .= " [HỆ THỐNG] Chủ trọ tích lũy {$cumulativeViolations} lần vi phạm -> Đã tự động kích hoạt KHÓA TÀI KHOẢN và ẨN TOÀN BỘ TIN ĐĂNG.";
+            $message .= ' Chủ trọ đã bị khóa tài khoản do có ít nhất ba vụ vi phạm đã xác nhận.';
+        } elseif ($lockedOwner) {
+            $message .= ' Đã khóa tài khoản chủ trọ và ẩn các tin đang đăng.';
         }
 
-        return back()->with('success', $successMsg);
+        $response = back()->with('success', $message);
+        if ($lockedOwner) {
+            try {
+                $unlockPath = route('account.unlock.show', ['token' => $lockedOwner->unlock_token], absolute: false);
+                $unlockUrl = rtrim(config('app.url'), '/') . $unlockPath;
+                $reason = $autoBanned ? "Đã xác nhận ít nhất ba vụ vi phạm. Lý do của vụ gần nhất: {$note}" : $note;
+                app(ResendService::class)->sendAccountLockedEmail($lockedOwner->email, $lockedOwner->name, $unlockUrl, $reason);
+                $response->with('success', $message . ' Đã gửi email thông báo cho chủ trọ.');
+            } catch (\Throwable $exception) {
+                Log::warning('Gửi email khóa tài khoản từ báo cáo thất bại.', [
+                    'owner_id' => $lockedOwner->id, 'report_id' => $report->id, 'exception_class' => $exception::class,
+                ]);
+                $response->with('error', 'Chưa gửi được email thông báo khóa tài khoản cho chủ trọ.');
+            }
+        }
+
+        return $response;
+    }
+
+    private function validateTransition(PostReport $report, string $nextStatus, string $action, string $note): void
+    {
+        if ($report->isClosed()) {
+            throw ValidationException::withMessages(['status' => 'Báo cáo đã chốt kết quả.']);
+        }
+
+        if ($report->status === 'pending' && $nextStatus !== 'investigating') {
+            throw ValidationException::withMessages(['status' => 'Hãy bắt đầu xác minh trước khi chốt kết quả.']);
+        }
+
+        $allowedActions = match (true) {
+            $report->status === 'pending', $nextStatus === 'dismissed' => ['none'],
+            $nextStatus === 'investigating' => ['post_hidden'],
+            default => ['none', 'post_hidden', 'owner_warned', 'owner_banned'],
+        };
+
+        if (!in_array($action, $allowedActions, true)) {
+            throw ValidationException::withMessages(['action_taken' => 'Chế tài không phù hợp với bước xử lý báo cáo.']);
+        }
+
+        if ($report->status === 'investigating' && $note === '') {
+            throw ValidationException::withMessages(['admin_note' => 'Vui lòng nhập lý do xử lý.']);
+        }
+    }
+
+    private function resolveViolation(PostReport $report, RentalPost $post, ?User $owner, string $action, string $note): array
+    {
+        $incident = PostReport::where('rental_post_id', $post->id)
+            ->where('publication_cycle', $report->publication_cycle)->where('status', 'resolved');
+        $alreadyConfirmed = $incident->exists();
+        if ($action !== 'none' && $incident->where('action_taken', '!=', 'none')->exists()) {
+            throw ValidationException::withMessages(['action_taken' => 'Vụ vi phạm này đã áp dụng chế tài. Hãy chọn Ghi nhận báo cáo bổ sung.']);
+        }
+
+        $currentPublication = $post->publication_cycle === $report->publication_cycle;
+        if ($action === 'post_hidden' && !$currentPublication) {
+            throw ValidationException::withMessages(['action_taken' => 'Tin đã được đăng lại sau báo cáo này.']);
+        }
+
+        if (($action === 'owner_banned' && $owner?->status !== 'active')
+            || ($action === 'owner_warned' && !$owner)) {
+            throw ValidationException::withMessages(['action_taken' => 'Tài khoản chủ trọ hiện không phù hợp với chế tài đã chọn.']);
+        }
+
+        $autoBanned = !$alreadyConfirmed && $owner?->status === 'active' && $this->confirmedIncidentCount($owner) >= 2;
+        if ($autoBanned) {
+            $action = 'owner_banned';
+        }
+
+        $postHidden = $currentPublication
+            && ($post->moderation_state === RentalPost::AWAITING_REVIEW || in_array($action, ['post_hidden', 'owner_banned'], true));
+        if ($postHidden) {
+            $this->hidePost($post, RentalPost::CONFIRMED_VIOLATION, $note);
+        }
+
+        if ($action === 'owner_banned') {
+            $owner->update([
+                'status' => 'inactive',
+                'unlock_token' => Str::random(48),
+                'unlock_requested_at' => null,
+                'unlock_reason' => null,
+            ]);
+            RentalPost::whereHas('room.property', fn ($property) => $property->where('owner_id', $owner->id))
+                ->where('status', 'published')->update(['status' => 'hidden']);
+        }
+
+        if ($owner && (!$alreadyConfirmed || $action !== 'none' || $postHidden)) {
+            $this->notifyOwnerOfViolation($owner, $post, $action, $note, $postHidden, $autoBanned);
+        }
+
+        return [$action, $autoBanned];
+    }
+
+    private function confirmedIncidentCount(User $owner): int
+    {
+        $incidents = PostReport::where('status', 'resolved')
+            ->whereHas('rentalPost.room.property', fn ($property) => $property->where('owner_id', $owner->id))
+            ->select('rental_post_id', 'publication_cycle')->distinct();
+
+        return DB::query()->fromSub($incidents, 'confirmed_incidents')->count();
+    }
+
+    private function hidePost(RentalPost $post, string $moderationState, string $reason): void
+    {
+        $post->update([
+            'status' => 'hidden',
+            'moderation_state' => $moderationState,
+            'moderation_hidden_at' => $post->moderation_hidden_at ?? now(),
+            'moderation_reason' => $reason,
+            'published_at' => $post->published_at ?? ($post->status === 'published' ? now() : null),
+        ]);
+    }
+
+    private function notifyOwnerOfViolation(User $owner, RentalPost $post, string $action, string $note, bool $postHidden, bool $autoBanned): void
+    {
+        $title = match ($action) {
+            'owner_banned' => 'Tài khoản chủ trọ đã bị khóa',
+            'owner_warned' => 'Cảnh cáo vi phạm quy định đăng tin',
+            default => $postHidden ? 'Tin đăng đã bị ẩn do vi phạm' : 'Tin đăng được xác nhận có vi phạm',
+        };
+        $message = "Ban quản trị đã xác nhận vi phạm liên quan đến tin \"{$post->title}\". Lý do: {$note}.";
+        if ($action === 'owner_banned') {
+            $message .= $autoBanned
+                ? ' Tài khoản đã bị khóa do tích lũy ít nhất ba vụ vi phạm. Các tin đang đăng đã được ẩn.'
+                : ' Tài khoản đã bị khóa và các tin đang đăng đã được ẩn.';
+        } elseif ($postHidden) {
+            $message .= ' Tin sẽ tiếp tục ẩn. Bạn có thể sửa nội dung hoặc ảnh rồi gửi duyệt lại.';
+        }
+
+        Notification::notify(
+            $owner->id,
+            $title,
+            $message,
+            $action === 'owner_banned' ? 'danger' : 'warning',
+            $action === 'owner_banned' ? 'user' : 'rental_post',
+            $action === 'owner_banned' ? $owner->id : $post->id
+        );
+    }
+
+    private function notifyReporter(PostReport $report, RentalPost $post, string $note): void
+    {
+        [$title, $result, $type] = match ($report->status) {
+            'investigating' => ['Báo cáo vi phạm đang được xác minh', 'đang được ban quản trị xác minh', 'info'],
+            'resolved' => ['Báo cáo vi phạm đã được giải quyết', 'đã được xác nhận có vi phạm', 'success'],
+            'dismissed' => ['Kết quả xác minh báo cáo vi phạm', 'đã được xem xét và bác bỏ', 'info'],
+        };
+
+        $message = "Báo cáo #{$report->report_code} về tin \"{$post->title}\" {$result}.";
+        if ($note !== '') {
+            $message .= " Phản hồi từ ban quản trị: {$note}";
+        }
+
+        Notification::notify($report->reporter_id, $title, $message, $type, 'report', $report->id);
     }
 }
-

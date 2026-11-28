@@ -87,7 +87,10 @@
       </div>
       @endif
       @if($maintenance->owner_note)
-      <div class="col-12">Ghi chú của bạn: {{ $maintenance->owner_note }}</div>
+      <div class="col-12">
+        {{ $maintenance->status === 'rejected' ? 'Lý do từ chối' : 'Ghi chú của bạn' }}:
+        {{ $maintenance->owner_note }}
+      </div>
       @endif
     </div>
   </div>
@@ -98,25 +101,34 @@
     <form action="{{ route('owner.maintenance.status', $maintenance->id) }}" method="POST" class="row g-3" id="maintenanceStatusForm">
       @csrf
       @method('PUT')
+      @php($selectedStatus = old('status', $maintenance->status))
       <div class="col-md-4">
         <label class="form-label small fw-bold">Trạng thái yêu cầu</label>
-        <select name="status" id="statusSelect" class="form-select" required onchange="toggleDamageFlow(this.value)">
+        <select name="status" id="statusSelect" class="form-select" required onchange="toggleDamageFlow(this.value); toggleOwnerNoteRequired(this.value)">
           @if($maintenance->status === 'pending')
-            <option value="processing">Đang sửa</option>
-            <option value="completed">Hoàn thành</option>
+            <option value="processing" @selected($selectedStatus === 'processing')>Đang sửa</option>
           @elseif($maintenance->status === 'processing')
-            <option value="completed" selected>Hoàn thành</option>
+            <option value="completed" @selected($selectedStatus === 'completed')>Hoàn thành</option>
           @elseif($maintenance->status === 'completed')
-            <option value="completed" selected>Hoàn thành</option>
-            <option value="processing">Chuyển lại về Đang sửa</option>
+            <option value="completed" @selected($selectedStatus === 'completed')>Hoàn thành</option>
+            <option value="processing" @selected($selectedStatus === 'processing')>Chuyển lại về Đang sửa</option>
           @endif
-          <option value="rejected">Từ chối</option>
+          @if(in_array($maintenance->status, ['pending', 'processing']))
+            <option value="rejected" @selected($selectedStatus === 'rejected')>Từ chối</option>
+          @endif
         </select>
       </div>
 
       <div class="col-md-8">
-        <label class="form-label small fw-bold">Ghi chú cho người thuê</label>
-        <input type="text" name="owner_note" value="{{ old('owner_note', $maintenance->owner_note) }}" class="form-control" placeholder="VD: Đã thay linh kiện mới, kiểm tra hoạt động tốt">
+        <label for="ownerNoteInput" id="ownerNoteLabel" class="form-label small fw-bold">
+          {{ $selectedStatus === 'rejected' ? 'Lý do từ chối' : 'Ghi chú cho người thuê' }}
+        </label>
+        <textarea name="owner_note" id="ownerNoteInput" rows="2" maxlength="1000" class="form-control"
+                  placeholder="{{ $selectedStatus === 'rejected' ? 'Nhập lý do từ chối yêu cầu...' : 'VD: Đã thay linh kiện mới, kiểm tra hoạt động tốt' }}"
+                  @required($selectedStatus === 'rejected')>{{ old('owner_note', $maintenance->owner_note) }}</textarea>
+        @error('owner_note')
+          <div class="text-danger small mt-1">{{ $message }}</div>
+        @enderror
       </div>
 
       {{-- 2 LUỒNG XỬ LÝ HƯ HỎNG: CHỦ TRỌ CHỊU HAY KHÁCH CHỊU --}}
@@ -201,9 +213,27 @@
       }
     }
 
+    function toggleOwnerNoteRequired(status) {
+      const input = document.getElementById('ownerNoteInput');
+      const label = document.getElementById('ownerNoteLabel');
+      if (!input) return;
+
+      const isRejecting = status === 'rejected';
+      input.required = isRejecting;
+      if (label) {
+        label.textContent = isRejecting ? 'Lý do từ chối' : 'Ghi chú cho người thuê';
+      }
+      input.placeholder = isRejecting
+        ? 'Nhập lý do từ chối yêu cầu...'
+        : 'VD: Đã thay linh kiện mới, kiểm tra hoạt động tốt';
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
       const sel = document.getElementById('statusSelect');
-      if (sel) toggleDamageFlow(sel.value);
+      if (sel) {
+        toggleDamageFlow(sel.value);
+        toggleOwnerNoteRequired(sel.value);
+      }
     });
   </script>
   @endif

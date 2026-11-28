@@ -31,7 +31,6 @@ class OwnerApptionmentController extends Controller
             'pending',
             'confirmed',
             'rescheduled',
-            'completed',
             'rejected',
             'cancelled',
         ];
@@ -52,8 +51,6 @@ class OwnerApptionmentController extends Controller
                 ->where('status', 'confirmed')->count(),
             'rescheduled' => (clone $baseQuery)
                 ->where('status', 'rescheduled')->count(),
-            'completed' => (clone $baseQuery)
-                ->where('status', 'completed')->count(),
             'cancelled' => (clone $baseQuery)
                 ->whereIn('status', ['cancelled', 'rejected'])->count(),
         ];
@@ -76,7 +73,6 @@ class OwnerApptionmentController extends Controller
                 'pending' => 'Chờ xác nhận',
                 'confirmed' => 'Đã xác nhận',
                 'rescheduled' => 'Đã đề xuất giờ mới',
-                'completed' => 'Hoàn thành',
                 'rejected' => 'Đã từ chối',
                 'cancelled' => 'Đã hủy',
             ];

@@ -210,48 +210,33 @@ class OwnerServiceController extends Controller
         return response()->json(['message' => 'Service updated.', 'data' => $service->fresh()]);
     }
 
-    public function destroy(Request $request, ?Service $service = null)
-    {
-        $service = $this->ownedService($request, $service);
-
-        // Chống xóa dịch vụ đang được sử dụng trong hợp đồng còn hiệu lực
-        $inUse = DB::table('contract_services')
-            ->join('contracts', 'contract_services.contract_id', '=', 'contracts.id')
-            ->where('contract_services.service_id', $service->id)
-            ->where('contracts.status', 'active')
-            ->exists();
-
-        if ($inUse) {
-            $msg = 'Không thể xóa dịch vụ đang được sử dụng trong hợp đồng thuê còn hiệu lực. Vui lòng chuyển trạng thái dịch vụ sang "Ngưng hoạt động".';
-            if (! $request->expectsJson()) {
-                return redirect()->route('owner.services.index')->with('error', $msg);
-            }
-            abort(422, $msg);
-        }
-
-        $service->delete();
-
-        if (! $request->expectsJson()) {
-            return redirect()->route('owner.services.index')->with('success', 'Đã xóa dịch vụ.');
-        }
-
-        return response()->json(['message' => 'Service deleted.']);
-    }
-
     private function validatedService(Request $request, bool $updating = false): array
     {
+        $usesFormattedPrice = $request->has('price_vnd');
+        if ($usesFormattedPrice) {
+            $formattedPrice = $request->validate([
+                'price_vnd' => ['required', 'string', 'regex:/^(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)(?:,[0-9]{1,2})?$/D'],
+            ], ['price_vnd.regex' => 'Đơn giá không hợp lệ. Ví dụ: 5.000 hoặc 5.000,50.'])['price_vnd'];
+
+            $request->merge(['price' => strtr($formattedPrice, ['.' => '', ',' => '.'])]);
+        }
+
         $prefix = $updating ? 'sometimes' : 'required';
+        $priceRules = [$prefix, 'numeric', 'min:0'];
+        if ($usesFormattedPrice) {
+            $priceRules[] = 'max:9999999999999.99';
+        }
 
         $validated = $request->validate([
             'property_id' => ['nullable', 'integer', 'exists:properties,id'],
             'name' => [$prefix, 'string', 'max:100'],
             'description' => ['nullable', 'string'],
             'unit' => [$prefix, 'string', 'max:50'],
-            'price' => [$prefix, 'numeric', 'min:0'],
+            'price' => $priceRules,
             'status' => ['sometimes', 'in:active,inactive'],
         ]);
 
-        if (isset($validated['price']) && (float) $validated['price'] > 0 && (float) $validated['price'] < 1000) {
+        if (! $usesFormattedPrice && isset($validated['price']) && (float) $validated['price'] > 0 && (float) $validated['price'] < 1000) {
             $validated['price'] = (float) $validated['price'] * 1000;
         }
 

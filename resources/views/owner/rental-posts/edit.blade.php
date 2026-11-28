@@ -28,6 +28,18 @@
             </div>
         @endif
 
+        @php
+            $resubmittingViolation = in_array($post->status, ['hidden', 'rejected'], true)
+                && $post->moderation_state === \App\Models\RentalPost::CONFIRMED_VIOLATION;
+        @endphp
+        @if ($resubmittingViolation)
+            <div class="alert alert-warning">
+                <strong>Tin bị ẩn do vi phạm</strong>
+                <div class="mt-1">{{ $post->moderation_reason }}</div>
+                <div class="mt-1">Hãy chỉnh sửa nội dung hoặc ảnh rồi gửi duyệt lại.</div>
+            </div>
+        @endif
+
         @if ($post->status === 'rejected' && $post->rejection_reason)
             <div class="alert alert-danger">
                 <strong>⚠️ Tin đăng đã bị Admin từ chối phê duyệt!</strong>
@@ -140,16 +152,20 @@
        
 
 
-            <div class="mb-3">
-                <label class="form-label fw-semibold">Trạng thái sau khi sửa</label>
-                <select name="status" class="form-select" required>
-                    <option value="pending" @selected(old('status', $post->status) === 'pending' || $post->status === 'rejected')>Gửi duyệt (chờ Admin kiểm duyệt)</option>
-                    <option value="draft" @selected(old('status', $post->status) === 'draft')>Lưu bản nháp (chưa gửi duyệt)</option>
-                </select>
-                <small class="text-secondary d-block mt-1">
-                    Nếu bạn đã chỉnh sửa xong theo yêu cầu của Admin, hãy chọn <strong>"Gửi duyệt"</strong> để Admin kiểm tra lại.
-                </small>
-            </div>
+            @if ($resubmittingViolation)
+                <input type="hidden" name="status" value="pending">
+            @else
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Trạng thái sau khi sửa</label>
+                    <select name="status" class="form-select" required>
+                        <option value="pending" @selected(old('status', $post->status) === 'pending' || $post->status === 'rejected')>Gửi duyệt (chờ Admin kiểm duyệt)</option>
+                        <option value="draft" @selected(old('status', $post->status) === 'draft')>Lưu bản nháp (chưa gửi duyệt)</option>
+                    </select>
+                    <small class="text-secondary d-block mt-1">
+                        Nếu bạn đã chỉnh sửa xong theo yêu cầu của Admin, hãy chọn <strong>"Gửi duyệt"</strong> để Admin kiểm tra lại.
+                    </small>
+                </div>
+            @endif
 
             <div class="mb-4">
                 <label class="form-label">Ngày hết hạn</label>
@@ -158,7 +174,7 @@
                        value="{{ old('expired_at', $post->expired_at?->format('Y-m-d')) }}">
             </div>
 
-            <button type="submit" class="btn btn-main">Lưu thay đổi</button>
+            <button type="submit" class="btn btn-main">{{ $resubmittingViolation ? 'Gửi duyệt lại' : 'Lưu thay đổi' }}</button>
             <a href="{{ route('owner.rental-posts.index') }}" class="btn btn-light ms-2">Hủy</a>
         </form>
     </div>

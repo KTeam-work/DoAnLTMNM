@@ -76,7 +76,7 @@
 
                     <li class="nav-item">
                         <a
-                            class="app-nav-link text-decoration-none {{ request()->routeIs('admin.rental-posts') ? 'active' : '' }}"
+                            class="app-nav-link text-decoration-none {{ request()->routeIs('admin.rental-posts*') ? 'active' : '' }}"
                             href="{{ route('admin.rental-posts') }}"
                         >
                             Kiểm duyệt tin

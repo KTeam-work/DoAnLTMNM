@@ -127,6 +127,9 @@
     @if (session('error'))
         <div class="rp-alert error">{{ session('error') }}</div>
     @endif
+    @if ($errors->any())
+        <div class="rp-alert error" role="alert">{{ $errors->first() }}</div>
+    @endif
 
     {{-- BẢNG DỮ LIỆU --}}
     <div class="table-responsive">
@@ -236,7 +239,7 @@
                                 data-bs-toggle="modal"
                                 data-bs-target="#modalReport{{ $report->id }}"
                             >
-                                Xem &amp; Xử lý
+                                {{ $report->isClosed() ? 'Xem kết quả' : 'Xem và xử lý' }}
                             </button>
                         </td>
                     </tr>
@@ -261,19 +264,27 @@
             $resolvedCount = (int) ($ownerStat['resolved_count'] ?? 0);
             $pendingCount = (int) ($ownerStat['pending_count'] ?? 0);
             $totalReports = (int) ($ownerStat['total_reports'] ?? 0);
+            $closed = $report->isClosed();
+            $isCurrentPublication = $post && $post->publication_cycle === $report->publication_cycle;
+            $canTemporarilyHide = $isCurrentPublication && $post->status === 'published';
+            $alreadySanctioned = isset($sanctionedIncidents[$report->rental_post_id . ':' . $report->publication_cycle]);
+            $returningToReport = $errors->any() && (string) old('report_id') === (string) $report->id;
         @endphp
-        <div class="modal fade" id="modalReport{{ $report->id }}" tabindex="-1" aria-labelledby="modalReportLabel{{ $report->id }}" aria-hidden="true">
+        <div class="modal fade" id="modalReport{{ $report->id }}" tabindex="-1" aria-labelledby="modalReportLabel{{ $report->id }}" aria-hidden="true" @if ($returningToReport) data-report-reopen @endif>
             <div class="modal-dialog modal-lg modal-dialog-centered">
                 <div class="modal-content" style="border-radius: 16px; border: none; box-shadow: 0 10px 30px rgba(0,0,0,0.15);">
                     <div class="modal-header bg-light" style="border-top-left-radius: 16px; border-top-right-radius: 16px;">
                         <h5 class="modal-title fw-bold fs-6" id="modalReportLabel{{ $report->id }}">
-                            Xử lý báo cáo vi phạm #{{ $report->report_code }}
+                            Báo cáo vi phạm #{{ $report->report_code }}
                         </h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
                     </div>
-                    <form action="{{ route('admin.reports.update', $report->id) }}" method="POST">
-                        @csrf
-                        @method('PUT')
+                    @unless ($closed)
+                        <form action="{{ route('admin.reports.update', $report->id) }}" method="POST" data-report-form>
+                            @csrf
+                            @method('PUT')
+                            <input type="hidden" name="report_id" value="{{ $report->id }}">
+                    @endunless
                         <div class="modal-body p-4 text-start">
                             <div class="row g-3 mb-4">
                                 <div class="col-md-6 border-end">
@@ -309,8 +320,8 @@
                                         <p class="mb-1 small"><strong>Trạng thái tin hiện tại:</strong> <span class="badge bg-secondary">{{ $post->status }}</span></p>
 
                                         <div class="mt-2 mb-3">
-                                            <a href="{{ route('rooms.show', $post->room_id) }}" target="_blank" class="btn btn-sm btn-outline-info">
-                                                Xem trang tin đăng thực tế
+                                            <a href="{{ route('admin.rental-posts.show', $post) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-info">
+                                                Xem tin đăng
                                             </a>
                                         </div>
 
@@ -335,35 +346,21 @@
                                                 </div>
                                                 <div class="col-4">
                                                     <div class="p-1 bg-white rounded border">
-                                                        <div class="text-muted" style="font-size: 10px;">Đã vi phạm</div>
+                                                        <div class="text-muted" style="font-size: 10px;">Vụ đã xác nhận</div>
                                                         <div class="fw-bold text-danger">{{ $resolvedCount }}</div>
                                                     </div>
                                                 </div>
                                                 <div class="col-4">
                                                     <div class="p-1 bg-white rounded border">
-                                                        <div class="text-muted" style="font-size: 10px;">Chờ xử lý</div>
+                                                        <div class="text-muted" style="font-size: 10px;">Đang mở</div>
                                                         <div class="fw-bold text-warning">{{ $pendingCount }}</div>
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            @if($resolvedCount >= 3)
-                                                <div class="alert alert-danger py-1 px-2 mb-0 small border-danger" style="font-size: 11px; line-height: 1.4;">
-                                                    <strong>🚨 TÁI PHẠM NGUY HIỂM (Đã có {{ $resolvedCount }} lần vi phạm):</strong><br>
-                                                    Khi xác nhận <em>"Đã xử lý"</em>, hệ thống sẽ <strong>TỰ ĐỘNG KHÓA VĨNH VIỄN TÀI KHOẢN</strong> và <strong>ẨN TOÀN BỘ TIN ĐĂNG</strong> của chủ trọ này.
-                                                </div>
-                                            @elseif($resolvedCount == 2)
+                                            @if ($resolvedCount >= 2 && $owner?->status === 'active')
                                                 <div class="alert alert-warning py-1 px-2 mb-0 small border-warning" style="font-size: 11px; line-height: 1.4;">
-                                                    <strong>⚠️ CẢNH BÁO TÁI PHẠM (Lần 2):</strong><br>
-                                                    Chủ trọ đã có 2 lần vi phạm. Nếu tiếp tục vi phạm lần này (đạt 3 lần), tài khoản sẽ kích hoạt tự động khóa toàn diện.
-                                                </div>
-                                            @elseif($resolvedCount == 1)
-                                                <div class="text-muted small" style="font-size: 11px;">
-                                                    ℹ️ Chủ trọ này từng có 1 lần vi phạm trước đây.
-                                                </div>
-                                            @else
-                                                <div class="text-success small" style="font-size: 11px;">
-                                                    ✅ Chủ trọ này chưa từng có tiền sử vi phạm nào.
+                                                    Xác nhận thêm một vụ mới sẽ tự động khóa tài khoản và ẩn các tin đang đăng. Các báo cáo chung một đợt đăng chỉ tính một vụ.
                                                 </div>
                                             @endif
                                         </div>
@@ -375,46 +372,80 @@
 
                             <hr>
 
-                            {{-- KHUNG HÀNH ĐỘNG CỦA ADMIN --}}
-                            <h6 class="fw-bold text-primary mb-3">Quyết định xử lý của Admin</h6>
-                            <div class="row g-3">
-                                <div class="col-md-6">
-                                    <label class="form-label fw-semibold small">Trạng thái báo cáo <span class="text-danger">*</span></label>
-                                    <select name="status" class="form-select form-select-sm" required>
-                                        <option value="pending" @selected($report->status === 'pending')>Chờ xử lý</option>
-                                        <option value="investigating" @selected($report->status === 'investigating')>Đang xác minh thông tin</option>
-                                        <option value="resolved" @selected($report->status === 'resolved')>Đã xử lý (Xác nhận có vi phạm)</option>
-                                        <option value="dismissed" @selected($report->status === 'dismissed')>Bác bỏ (Tố cáo sai sự thật)</option>
-                                    </select>
+                            @if ($closed)
+                                <h6 class="fw-bold mb-2">Kết quả xác minh</h6>
+                                <dl class="row small mb-0">
+                                    <dt class="col-sm-4">Kết luận</dt>
+                                    <dd class="col-sm-8">{{ $report->status_label }}</dd>
+                                    <dt class="col-sm-4">Chế tài</dt>
+                                    <dd class="col-sm-8">{{ $report->action_taken_label }}</dd>
+                                    <dt class="col-sm-4">Lý do xử lý</dt>
+                                    <dd class="col-sm-8">{{ $report->admin_note ?: '—' }}</dd>
+                                    <dt class="col-sm-4">Thời điểm chốt</dt>
+                                    <dd class="col-sm-8">{{ $report->resolved_at?->timezone('Asia/Ho_Chi_Minh')->format('d/m/Y H:i') ?? '—' }}</dd>
+                                </dl>
+                            @elseif ($report->status === 'pending')
+                                <input type="hidden" name="status" value="investigating">
+                                <p class="small mb-0">Bắt đầu xác minh để đối chiếu báo cáo với nội dung tin đăng.</p>
+                            @else
+                                <h6 class="fw-bold mb-3">Xử lý báo cáo đang xác minh</h6>
+                                @if ($returningToReport)
+                                    <div class="alert alert-danger py-2" role="alert">{{ $errors->first() }}</div>
+                                @endif
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label for="report-outcome-{{ $report->id }}" class="form-label">Bước tiếp theo</label>
+                                        <select id="report-outcome-{{ $report->id }}" name="status" class="form-select" data-report-outcome required>
+                                            <option value="">Chọn thao tác</option>
+                                            @if ($canTemporarilyHide)
+                                                <option value="investigating" @selected($returningToReport && old('status') === 'investigating')>Tạm ẩn tin để xác minh</option>
+                                            @endif
+                                            <option value="dismissed" @selected($returningToReport && old('status') === 'dismissed')>Bác bỏ báo cáo</option>
+                                            <option value="resolved" @selected($returningToReport && old('status') === 'resolved')>Xác nhận vi phạm</option>
+                                        </select>
+                                        <input type="hidden" name="action_taken" value="post_hidden" data-report-temporary-action disabled>
+                                    </div>
+                                    <div class="col-md-6" data-report-sanctions hidden>
+                                        <label for="report-sanction-{{ $report->id }}" class="form-label">Chế tài</label>
+                                        <select id="report-sanction-{{ $report->id }}" name="action_taken" class="form-select" disabled>
+                                            <option value="none">Ghi nhận</option>
+                                            @unless ($alreadySanctioned)
+                                                @if ($owner)
+                                                    <option value="owner_warned" @selected($returningToReport && old('action_taken') === 'owner_warned')>Cảnh cáo chủ trọ</option>
+                                                @endif
+                                                @if ($isCurrentPublication)
+                                                    <option value="post_hidden" @selected($returningToReport && old('action_taken') === 'post_hidden')>Ẩn tin do vi phạm</option>
+                                                @endif
+                                                @if ($owner?->status === 'active')
+                                                    <option value="owner_banned" @selected($returningToReport && old('action_taken') === 'owner_banned')>Khóa tài khoản</option>
+                                                @endif
+                                            @endunless
+                                        </select>
+                                        @if ($alreadySanctioned)
+                                            <p class="small text-muted mt-1 mb-0">Vụ này đã áp dụng chế tài. Báo cáo bổ sung chỉ được ghi nhận.</p>
+                                        @endif
+                                    </div>
+                                    <div class="col-12">
+                                        <label for="report-note-{{ $report->id }}" class="form-label">Lý do xử lý</label>
+                                        <textarea id="report-note-{{ $report->id }}" name="admin_note" class="form-control" rows="3"
+                                                  maxlength="1000" required>{{ $returningToReport ? old('admin_note') : '' }}</textarea>
+                                        @if ($post?->moderation_state === \App\Models\RentalPost::AWAITING_REVIEW)
+                                            <p class="small text-muted mt-2 mb-0">Nếu bác bỏ tất cả báo cáo đang mở, có thể khôi phục tin ở mục Kiểm duyệt tin.</p>
+                                        @endif
+                                    </div>
                                 </div>
-
-                                <div class="col-md-6">
-                                    <label class="form-label fw-semibold small">Biện pháp chế tài áp dụng</label>
-                                    <select name="action_taken" class="form-select form-select-sm" required>
-                                        <option value="none" @selected($report->action_taken === 'none')>Không áp dụng chế tài</option>
-                                        <option value="post_hidden" @selected($report->action_taken === 'post_hidden')>Ẩn tin đăng vi phạm này</option>
-                                        <option value="owner_warned" @selected($report->action_taken === 'owner_warned')>Ghi nhận cảnh cáo chủ trọ</option>
-                                        <option value="owner_banned" @selected($report->action_taken === 'owner_banned')>Khóa tài khoản chủ trọ & Ẩn TOÀN BỘ tin</option>
-                                    </select>
-                                    @if($resolvedCount >= 2)
-                                        <div class="text-danger small mt-1" style="font-size: 11px;">
-                                            * Chủ trọ đã có {{ $resolvedCount }} lần vi phạm. Hệ thống sẽ tự động khóa tài khoản và gỡ sạch tin đăng nếu vi phạm đạt ngưỡng 3 lần.
-                                        </div>
-                                    @endif
-                                </div>
-
-                                <div class="col-12">
-                                    <label class="form-label fw-semibold small">Ghi chú xử lý của Quản trị viên</label>
-                                    <textarea name="admin_note" class="form-control form-control-sm" rows="3" placeholder="Nhập lý do xử lý hoặc căn cứ xác minh...">{{ old('admin_note', $report->admin_note) }}</textarea>
-                                </div>
-                            </div>
+                            @endif
                         </div>
 
                         <div class="modal-footer bg-light p-3" style="border-bottom-left-radius: 16px; border-bottom-right-radius: 16px;">
                             <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Đóng</button>
-                            <button type="submit" class="btn btn-sm btn-primary px-3">Lưu kết quả xử lý</button>
+                            @unless ($closed)
+                                <button type="submit" class="btn btn-sm btn-primary px-3">{{ $report->status === 'pending' ? 'Bắt đầu xác minh' : 'Xác nhận thao tác' }}</button>
+                            @endunless
                         </div>
-                    </form>
+                    @unless ($closed)
+                        </form>
+                    @endunless
                 </div>
             </div>
         </div>
@@ -429,3 +460,29 @@
 </div>
 
 @endsection
+
+@push('scripts')
+    <script>
+        document.querySelectorAll('[data-report-outcome]').forEach((outcome) => {
+            const form = outcome.closest('[data-report-form]');
+            const sanctions = form.querySelector('[data-report-sanctions]');
+            const sanction = sanctions.querySelector('select');
+            const temporaryAction = form.querySelector('[data-report-temporary-action]');
+
+            const updateActions = () => {
+                const confirmed = outcome.value === 'resolved';
+                sanctions.hidden = !confirmed;
+                sanction.disabled = !confirmed;
+                temporaryAction.disabled = outcome.value !== 'investigating';
+            };
+
+            outcome.addEventListener('change', updateActions);
+            updateActions();
+        });
+
+        const reportToReopen = document.querySelector('[data-report-reopen]');
+        if (reportToReopen && window.bootstrap?.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(reportToReopen).show();
+        }
+    </script>
+@endpush

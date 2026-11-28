@@ -48,6 +48,8 @@ class TenantReviewsAndFavoritesTest extends TestCase
         $post->images()->create(['image_path' => 'posts/other.jpg', 'is_thumbnail' => false, 'sort_order' => 0]);
         $post->images()->create(['image_path' => 'posts/thumb.jpg', 'is_thumbnail' => true, 'sort_order' => 1]);
 
+        $this->actingAs($tenant)->get(route('favorites.index'))->assertOk()->assertDontSee('Tin phòng');
+        Contract::where('room_id', $room->id)->update(['status' => 'terminated']);
         $this->actingAs($tenant)->get(route('favorites.index'))->assertOk()->assertSee('storage/posts/thumb.jpg')->assertDontSee('storage/posts/other.jpg');
         $post->update(['status' => 'hidden']);
         $this->get(route('favorites.index'))->assertOk()->assertSee('storage/rooms/room.jpg')->assertDontSee('storage/posts/thumb.jpg');

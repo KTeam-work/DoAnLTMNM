@@ -39,7 +39,7 @@
 
         .summary-grid {
             display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 15px;
             margin-bottom: 22px;
         }
@@ -157,7 +157,6 @@
 
         .dot-pending { background: #d69e00; }
         .dot-confirmed { background: #23856d; }
-        .dot-completed { background: #718096; }
         .dot-cancelled { background: #cf6254; }
 
         .fc {
@@ -283,11 +282,6 @@
         .status-confirmed {
             background: #eff6ff;
             color: #0c2340;
-        }
-
-        .status-completed {
-            background: #edf1f0;
-            color: #60706c;
         }
 
         .status-cancelled {

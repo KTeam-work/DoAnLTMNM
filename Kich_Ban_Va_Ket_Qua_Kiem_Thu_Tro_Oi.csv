@@ -1,0 +1,46 @@
+﻿STT,"Mã Test Case","Phân hệ / Module","Chức năng kiểm thử","Mô tả kịch bản","Các bước thực hiện","Dữ liệu kiểm thử","Kết quả mong đợi","Kết quả thực tế","Trạng thái","Ngày test","Người thực hiện"
+1,TC01,"Xác thực (Auth)","Đăng nhập hệ thống","Kiểm tra đăng nhập với tài khoản chủ trọ/người thuê hợp lệ","1. Truy cập /login
+2. Nhập Email và Mật khẩu đúng
+3. Bấm Đăng nhập","Email: owner@trooi.vn
+Mật khẩu: password","Đăng nhập thành công, chuyển hướng vào Dashboard tương ứng theo vai trò.","Đăng nhập thành công, điều hướng chính xác vào trang quản lý.","ĐẠT (PASS)",23/11/2026,"QA Team"
+2,TC02,"Giao diện tương tác","Bóng đèn treo trang trí Login","Kiểm tra tương tác bật/tắt đèn và phát âm thanh công tắc","1. Mở trang /login
+2. Bấm vào bóng đèn hoặc kéo dây giật
+3. Quan sát giao diện và âm thanh","Click mouse vào #lampBulb / #pullChain","Bóng đèn sáng rực, phòng bừng sáng, có tiếng tách công tắc Web Audio API.","Hiệu ứng phát sáng và âm thanh công tắc hoạt động mượt mà.","ĐẠT (PASS)",23/11/2026,"QA Team"
+3,TC03,"Quản lý phòng trọ","Tạo phòng trọ mới","Kiểm tra thêm mới phòng trọ thuộc khu trọ của chủ nhà","1. Vào Quản lý phòng -> Thêm phòng
+2. Nhập tên phòng, giá thuê, diện tích, tiện ích
+3. Bấm Lưu phòng","Phòng 105, Khu A, 3.200.000đ, 25m2","Phòng mới được tạo và hiển thị trong danh sách với trạng thái Còn trống.","Phòng hiển thị chính xác trong danh sách phòng trống.","ĐẠT (PASS)",23/11/2026,"QA Team"
+4,TC04,"Quản lý hợp đồng","Lập hợp đồng thuê phòng","Kiểm tra tạo hợp đồng thuê phòng gắn khách thuê và phòng trống","1. Vào Hợp đồng -> Tạo mới
+2. Chọn phòng, khách thuê, ngày bắt đầu
+3. Gắn dịch vụ điện nước
+4. Bấm Tạo hợp đồng","Phòng 101, Khách: Nguyễn Văn A, Bắt đầu: 22/11/2026","Hợp đồng kích hoạt trạng thái Hiệu lực, phòng chuyển sang Đang thuê.","Hợp đồng tạo thành công, tự động gắn dịch vụ đi kèm.","ĐẠT (PASS)",23/11/2026,"QA Team"
+5,TC05,"Ghi chỉ số Điện Nước","Tự động lấy chỉ số cũ","Kiểm tra hệ thống tự động điền số cũ từ tháng trước","1. Vào Điện nước -> Ghi chỉ số
+2. Chọn phòng và kỳ tháng cần ghi","Phòng 101, Kỳ: Tháng 11/2026","Số điện cũ và nước cũ tự động lấy từ số mới của tháng 10/2026.","Chỉ số cũ tự động điền chính xác, hiện mốc nguồn hệ thống.","ĐẠT (PASS)",23/11/2026,"QA Team"
+6,TC06,"Ghi chỉ số Điện Nước","Tự động nhận diện công tơ bằng AI","Tải ảnh chụp mặt đồng hồ điện/nước để AI Gemini đọc số","1. Chọn phòng
+2. Tải ảnh chụp công tơ lên khung Quét từ ảnh
+3. Quan sát kết quả nhận diện","Ảnh chụp công tơ điện số 1542 kWh","AI nhận diện đúng 1542 kWh, tự điền vào ô Chỉ số mới và tính tiền tức thì.","AI đọc chính xác số, hiệu ứng chớp xanh và tạm tính tiền khớp 100%.","ĐẠT (PASS)",23/11/2026,"QA Team"
+7,TC07,"Ghi chỉ số Điện Nước","Ràng buộc an toàn khi xóa chỉ số","Kiểm tra chặn xóa chỉ số điện nước nếu đã lập hóa đơn","1. Vào danh sách điện nước
+2. Bấm Xóa bản ghi đã có hóa đơn tiền phòng","Bản ghi điện nước tháng 11/2026 của phòng đã lập hóa đơn","Hệ thống báo lỗi và chặn xóa để bảo vệ tính toàn vẹn hóa đơn.","Chặn xóa chính xác, thông báo: Không thể xóa vì đã lập hóa đơn.","ĐẠT (PASS)",23/11/2026,"QA Team"
+8,TC08,"Lập hóa đơn","Gợi ý phòng đủ điều kiện lập hóa đơn","Hệ thống lọc chính xác chỉ các phòng đã ghi điện nước mới được xuất hóa đơn","1. Vào Hóa đơn -> Bấm Tạo hóa đơn
+2. Quan sát danh sách phòng được chọn","Kỳ tháng 11/2026","Chỉ hiện phòng có hợp đồng hiệu lực, đã ghi điện nước và chưa lập hóa đơn.","Lọc chuẩn xác, phòng thiếu điện nước hiển thị trong danh sách cảnh báo.","ĐẠT (PASS)",23/11/2026,"QA Team"
+9,TC09,"Lập hóa đơn","Tính hạn thanh toán thông minh","Hạn thanh toán tính theo ngày bắt đầu hợp đồng, bù +3 ngày nếu ghi trễ","1. Chọn phòng có hợp đồng ngày 22
+2. Quan sát ô Hạn thanh toán tự động đề xuất","Hợp đồng bắt đầu ngày 22, ngày ghi thực tế: 23","Gợi ý hạn thanh toán tự động offset sang ngày 26 (+3 ngày) để khách kịp đóng.","Hạn thanh toán tự động nhảy sang ngày hiện tại + 3 ngày hợp lý.","ĐẠT (PASS)",23/11/2026,"QA Team"
+10,TC10,"Quản lý hóa đơn","Đổi hạn thanh toán cho hóa đơn","Chủ trọ dời ngày hạn thanh toán và tự động gửi thông báo cho khách","1. Mở chi tiết hóa đơn chưa thanh toán
+2. Bấm Đổi hạn thanh toán
+3. Chọn ngày mới và bấm Lưu","Hạn cũ: 22/11/2026 -> Hạn mới: 28/11/2026","Hóa đơn cập nhật hạn mới; khách thuê nhận thông báo chuông về hạn mới.","Hạn cập nhật thành công, khách thuê nhận được thông báo ngay lập tức.","ĐẠT (PASS)",23/11/2026,"QA Team"
+11,TC11,"Quản lý hóa đơn","Hủy hóa đơn sai (Soft Cancel)","Chủ nhà hủy hóa đơn sai để mở khóa phòng lập lại hóa đơn mới","1. Mở hóa đơn tạo sai
+2. Bấm Hủy hóa đơn
+3. Xác nhận","Hóa đơn #HD-202611-001","Hóa đơn chuyển sang Đã hủy (màu xám), vô hiệu hóa thanh toán, phòng được mở khóa tạo lại.","Trạng thái chuyển Đã hủy, khách không thanh toán được, phòng xuất hiện lại trong danh sách tạo hóa đơn.","ĐẠT (PASS)",23/11/2026,"QA Team"
+12,TC12,"Cổng thanh toán SePay","Sinh mã VietQR thanh toán 24/7","Khách thuê mở xem hóa đơn và tạo mã VietQR có sẵn số tiền và mã thanh toán","1. Khách thuê vào xem hóa đơn
+2. Chọn tab Thanh toán bằng QR
+3. Bấm Mở mã QR thanh toán","Hóa đơn 3.500.000đ","Popup hiện mã VietQR chuẩn SePay kèm đúng số tiền và nội dung chuyển khoản PAY-XXXXXX.","Mã VietQR hiển thị rõ nét, đúng thông tin tài khoản và mã tham chiếu.","ĐẠT (PASS)",23/11/2026,"QA Team"
+13,TC13,"Cổng thanh toán SePay","Tự động gạch nợ qua Webhook SePay","Khi tiền vào tài khoản ngân hàng, hệ thống tự động gạch nợ thành công","1. Quét mã hoặc bấm Giả lập thanh toán SePay (Demo)
+2. Webhook gọi vào /api/sepay/webhook
+3. Quan sát giao diện","Webhook payload: transferAmount=3500000, content=""PAY-9X2A8B""","Hóa đơn chuyển Đã thanh toán sau 2-3s, màn hình khách tự đổi sang màu xanh thành công.","Gạch nợ tự động 100%, gửi thông báo chuông cho cả chủ trọ và khách thuê.","ĐẠT (PASS)",23/11/2026,"QA Team"
+14,TC14,"Tự động hóa tiến trình","Quét nợ và nhắc nợ tự động (Cronjob)","Tự động quét hóa đơn đến hạn để gửi thông báo nhắc nợ và cảnh báo quá hạn","1. Chạy lệnh php artisan invoices:process-due hoặc bấm Quét nợ ngay trên web
+2. Kiểm tra log và thông báo","Hóa đơn còn 2 ngày, hóa đơn đến hạn hôm nay, hóa đơn quá hạn 3 ngày","Gửi đúng thông báo theo từng mốc; hóa đơn trễ hạn tự chuyển sang trạng thái Overdue.","Phân loại mốc ngày chuẩn xác, chống spam tối đa 1 thông báo/ngày.","ĐẠT (PASS)",23/11/2026,"QA Team"
+15,TC15,"Báo cáo sự cố","Gửi ticket yêu cầu sửa chữa phòng","Khách thuê gửi yêu cầu hỏng hóc kèm hình ảnh hiện trường","1. Vào Yêu cầu sửa chữa -> Gửi yêu cầu
+2. Chọn danh mục, mức độ khẩn cấp, mô tả và tải ảnh
+3. Bấm Gửi","Hỏng vòi nước lavabo, Danh mục: Điện nước, Mức độ: Bình thường","Ticket tạo thành công ở trạng thái Chờ xử lý, chủ trọ nhận thông báo tiếp nhận.","Ticket lưu trữ đầy đủ ảnh và thông tin, hiển thị trên bảng điều khiển chủ trọ.","ĐẠT (PASS)",23/11/2026,"QA Team"
+16,TC16,"Trợ lý ảo AI","Chatbot tư vấn phòng trọ và nội quy","Hỏi đáp với AI Chatbot tích hợp Google Gemini về thông tin phòng và tiện ích","1. Mở trang Chatbot AI
+2. Bấm vào câu gợi ý nhanh hoặc gõ câu hỏi
+3. Bấm Gửi","Câu hỏi: ""Phòng nào đang còn trống giá dưới 3 triệu?""","Chatbot phân tích dữ liệu phòng thực tế trong database và phản hồi chính xác, lịch sự.","Chatbot phản hồi đúng thông tin phòng và mức giá thực tế.","ĐẠT (PASS)",23/11/2026,"QA Team"

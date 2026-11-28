@@ -578,6 +578,7 @@
                                         class="form-control"
                                         placeholder="VD: Nguyễn Văn A"
                                         required
+                                        minlength="2"
                                         maxlength="100"
                                     >
                                 </div>
@@ -595,7 +596,7 @@
                                         placeholder="VD: 079123456789"
                                         required
                                         maxlength="12"
-                                        pattern="[0-9]{9,12}"
+                                        pattern="[0-9]{9}|[0-9]{12}"
                                         title="Số CCCD gồm 12 số (hoặc CMND 9 số), không chứa chữ cái hay số âm"
                                         oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 12);"
                                     >
@@ -603,7 +604,7 @@
 
                                 <div class="col-md-6">
                                     <label class="form-label fw-semibold" style="font-size: 13px; color: #1e293b;">
-                                        Số điện thoại
+                                        Số điện thoại <span class="text-danger">*</span>
                                     </label>
                                     <input
                                         type="tel"
@@ -613,6 +614,7 @@
                                         class="form-control"
                                         placeholder="VD: 0901234567"
                                         maxlength="10"
+                                        required
                                         pattern="0[0-9]{9}"
                                         title="Số điện thoại gồm đúng 10 số, bắt đầu bằng 0 và không có số âm"
                                         oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 10);"
@@ -621,10 +623,10 @@
 
                                 <div class="col-md-6">
                                     <label class="form-label fw-semibold" style="font-size: 13px; color: #1e293b;">
-                                        Quan hệ với người thuê chính
+                                        Quan hệ với người thuê chính <span class="text-danger">*</span>
                                     </label>
-                                    <select name="relationship" class="form-select">
-                                        <option value="">-- Chọn quan hệ --</option>
+                                    <select name="relationship" class="form-select" required>
+                                        <option value="" disabled @selected(old('relationship') === null || old('relationship') === '')>-- Chọn quan hệ --</option>
                                         @foreach(['Bạn', 'Vợ/Chồng', 'Anh/Chị/Em', 'Người thân', 'Khác'] as $rel)
                                             <option value="{{ $rel }}" @selected(old('relationship') === $rel)>
                                                 {{ $rel }}

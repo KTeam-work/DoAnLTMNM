@@ -16,7 +16,13 @@ class TV4PageRenderTest extends TestCase
         config()->set('app.demo_guest', true);
         $this->seed(\Database\Seeders\TV3DemoSeeder::class);
 
-        $this->get('/owner/payments')->assertSuccessful()->assertSee('PAY-202609-12A01');
+        $this->get('/owner/payments')
+            ->assertSuccessful()
+            ->assertSee('PAY-202609-12A01')
+            ->assertSee('<option value="cash"', false)
+            ->assertSee('<option value="qr"', false)
+            ->assertDontSee('<option value="bank_transfer"', false)
+            ->assertDontSee('<option value="online"', false);
         $this->get('/owner/maintenance')->assertSuccessful()->assertSee('Vòi nước lavabo');
         $this->get('/owner/invoices')->assertSuccessful()->assertSee('INV-202609-12A01');
 

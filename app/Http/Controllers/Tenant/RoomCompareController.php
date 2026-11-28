@@ -11,7 +11,7 @@ class RoomCompareController extends Controller
 {
     private function publicRooms(): Builder
     {
-        return Room::query()->where('status', 'available')
+        return Room::query()->availableForPublicListing()
             ->whereHas('property', fn ($q) => $q->where('status', 'active'))
             ->whereHas('rentalPosts', fn ($q) => $q->where('status', 'published')->where(fn ($q) => $q->whereNull('expired_at')->orWhere('expired_at', '>', now())));
     }

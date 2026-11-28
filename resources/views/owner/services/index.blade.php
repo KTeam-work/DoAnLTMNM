@@ -4,12 +4,12 @@
 
 
 @push('styles')
-    <link rel="stylesheet" href="{{ asset('css/tv3/services/index.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/tv3/services/index.css') }}?v={{ filemtime(public_path('css/tv3/services/index.css')) }}">
 @endpush
 
 @section('content')
 
-    <main class="page-wrap">
+    <main class="page-wrap" data-catalog-filter>
 
         {{-- HEADER --}}
         <div class="page-header">
@@ -65,22 +65,10 @@
             $activeServices = $services->where('status', 'active')->count();
             $inactiveServices = $services->where('status', 'inactive')->count();
         @endphp
-        <div class="segmented-filter-wrapper mb-4">
-            <div class="segmented-filter-bar" role="tablist">
-                <button type="button" class="segmented-tab active" data-status="">
-                    <span class="tab-label">Tất cả</span>
-                    <span class="tab-count">{{ $totalServices }}</span>
-                </button>
-                <button type="button" class="segmented-tab" data-status="active">
-                    <span class="tab-label">Đang hoạt động</span>
-                    <span class="tab-count">{{ $activeServices }}</span>
-                </button>
-                <button type="button" class="segmented-tab" data-status="inactive">
-                    <span class="tab-label">Tạm ngưng</span>
-                    <span class="tab-count">{{ $inactiveServices }}</span>
-                </button>
-            </div>
-        </div>
+        @include('owner.services.catalog-filters', [
+            'searchLabel' => 'Tìm dịch vụ theo tên hoặc mô tả',
+            'counts' => ['' => $totalServices, 'active' => $activeServices, 'inactive' => $inactiveServices],
+        ])
 
         {{-- SERVICE TABLE --}}
         <div class="panel service-panel">
@@ -111,7 +99,8 @@
                     </thead>
                     <tbody>
                         @forelse($services as $service)
-                        <tr class="service-row" data-status="{{ $service->status }}">
+                        <tr class="service-row" data-status="{{ $service->status }}"
+                            data-catalog-item="{{ $service->name }} {{ $service->description }}">
                             <td><span class="service-id">#{{ $service->id }}</span></td>
                             <td>
                                 <div class="service-wrapper">
@@ -139,8 +128,8 @@
                             <td colspan="7" class="text-center text-muted py-5">Chưa có dịch vụ nào. Hãy thêm dịch vụ mới.</td>
                         </tr>
                         @endforelse
-                        <tr id="noServicesFilter" style="display: none;">
-                            <td colspan="7" class="text-center text-muted py-4">Không tìm thấy dịch vụ nào phù hợp trạng thái này.</td>
+                        <tr data-catalog-empty hidden>
+                            <td colspan="7" class="text-center text-muted py-4"><span role="status">Không tìm thấy dịch vụ phù hợp.</span></td>
                         </tr>
                     </tbody>
                 </table>
@@ -235,10 +224,10 @@
                                 </div>
 
                                 <div class="col-md-6">
-                                    <label class="form-label fw-semibold" style="font-size: 13px; color: #1e293b;">
+                                    <label for="service-price" class="form-label fw-semibold" style="font-size: 13px; color: #1e293b;">
                                         Đơn giá áp dụng (VNĐ) <span class="text-danger">*</span>
                                     </label>
-                                    <input type="number" name="price" class="form-control" placeholder="VD: 50000" min="0" step="1000" required>
+                                    @include('owner.services.price-input', ['inputClass' => 'form-control'])
                                 </div>
 
                                 <div class="col-md-6">
@@ -281,33 +270,6 @@
 @push('scripts')
 <script>
     document.addEventListener('DOMContentLoaded', function() {
-        const tabBtns = document.querySelectorAll('.segmented-tab');
-        const rows = document.querySelectorAll('.service-table tbody tr.service-row');
-        const noResults = document.getElementById('noServicesFilter');
-
-        function filterServices(targetStatus) {
-            let visibleCount = 0;
-            rows.forEach(row => {
-                const status = row.getAttribute('data-status') || '';
-                const match = !targetStatus || status === targetStatus;
-                row.style.display = match ? '' : 'none';
-                if (match) visibleCount++;
-            });
-
-            if (noResults) {
-                noResults.style.display = (rows.length > 0 && visibleCount === 0) ? '' : 'none';
-            }
-        }
-
-        tabBtns.forEach(btn => {
-            btn.addEventListener('click', function() {
-                tabBtns.forEach(b => b.classList.remove('active'));
-                this.classList.add('active');
-                const status = this.getAttribute('data-status') || '';
-                filterServices(status);
-            });
-        });
-
         // Đồng bộ tóm tắt thông tin nhà trọ trong Modal Thêm dịch vụ
         const modalPropSelect = document.getElementById('modalServicePropertySelect');
         if (modalPropSelect) {

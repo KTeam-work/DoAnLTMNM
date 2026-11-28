@@ -91,16 +91,4 @@ class OwnerAmenityController extends Controller
         });
         return redirect()->route('owner.amenities.index', ['property_id' => $property->id])->with('success', 'Đã cập nhật tiện ích của nhà trọ.');
     }
-
-    public function destroy(Request $request, Amenity $amenity)
-    {
-        $property = $this->property($request, $request->input('property_id'));
-        abort_unless($property->amenities()->where('amenities.id', $amenity->id)->exists(), 404);
-        DB::transaction(function () use ($property, $amenity) {
-            DB::table('room_amenities')->where('amenity_id', $amenity->id)
-                ->whereIn('room_id', $property->rooms()->select('id'))->delete();
-            $property->amenities()->detach($amenity->id);
-        });
-        return redirect()->route('owner.amenities.index', ['property_id' => $property->id])->with('success', 'Đã xóa tiện ích khỏi nhà trọ và các phòng thuộc nhà này.');
-    }
 }

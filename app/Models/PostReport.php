@@ -7,12 +7,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PostReport extends Model
 {
+    public const OPEN_STATUSES = ['pending', 'investigating'];
+
     protected $guarded = [];
 
     protected function casts(): array
     {
         return [
             'resolved_at' => 'datetime',
+            'publication_cycle' => 'integer',
         ];
     }
 
@@ -40,6 +43,11 @@ class PostReport extends Model
         return $this->belongsTo(User::class, 'handler_id');
     }
 
+    public function isClosed(): bool
+    {
+        return !in_array($this->status, self::OPEN_STATUSES, true);
+    }
+
     /**
      * Nhãn tiếng Việt cho lý do vi phạm.
      */
@@ -63,7 +71,7 @@ class PostReport extends Model
         return match($this->status) {
             'pending' => 'Chờ xử lý',
             'investigating' => 'Đang xác minh',
-            'resolved' => 'Đã xử lý',
+            'resolved' => 'Đã xác nhận vi phạm',
             'dismissed' => 'Đã bác bỏ',
             default => $this->status,
         };
@@ -89,7 +97,7 @@ class PostReport extends Model
     public function getActionTakenLabelAttribute(): string
     {
         return match($this->action_taken) {
-            'post_hidden' => 'Đã ẩn tin đăng',
+            'post_hidden' => $this->status === 'investigating' ? 'Đã tạm ẩn tin' : 'Đã ẩn tin đăng',
             'owner_warned' => 'Đã gửi cảnh cáo chủ trọ',
             'owner_banned' => 'Đã khóa tài khoản chủ trọ',
             default => 'Chưa có chế tài',

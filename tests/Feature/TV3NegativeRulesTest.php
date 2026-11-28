@@ -18,7 +18,9 @@ class TV3NegativeRulesTest extends TestCase
         $this->travelTo(\Carbon\Carbon::parse('2025-12-31 09:00:00'));
 
         $owner = User::factory()->create(['role' => 'owner', 'status' => 'active']);
-        $tenant = User::factory()->create(['role' => 'tenant', 'status' => 'active']);
+        $tenant = User::factory()->create([
+            'role' => 'tenant', 'status' => 'active', 'identity_card' => '079111111111', 'phone' => '0901234567',
+        ]);
         $property = Property::query()->create([
             'owner_id' => $owner->id, 'name' => 'Nha tro A', 'type' => 'rooming_house',
             'address' => '1 Duong A', 'district' => 'Quan 1', 'ward' => 'Phuong 1',
@@ -55,16 +57,33 @@ class TV3NegativeRulesTest extends TestCase
 
         // max_people = 2 -> chỉ thêm được 1 người ở cùng
         $this->postJson("/owner/contracts/{$contract['id']}/members", [
-            'name' => 'Nguoi 1', 'identity_card' => '012345678901',
+            'name' => 'Nguoi Mot', 'identity_card' => '012345678901',
+            'phone' => '0911111111', 'relationship' => 'Bạn',
         ])->assertCreated();
         $this->postJson("/owner/contracts/{$contract['id']}/members", [
-            'name' => 'Nguoi 2', 'identity_card' => '012345678902',
+            'name' => 'Nguoi Hai', 'identity_card' => '012345678902',
+            'phone' => '0911111112', 'relationship' => 'Bạn',
         ])->assertStatus(422);
+
+        $room->update(['max_people' => 5]);
 
         // Trùng CCCD -> 422
         $this->postJson("/owner/contracts/{$contract['id']}/members", [
-            'name' => 'Nguoi 1 copy', 'identity_card' => '012345678901',
-        ])->assertStatus(422);
+            'name' => 'Nguoi Mot Sao', 'identity_card' => '012345678901',
+            'phone' => '0911111113', 'relationship' => 'Bạn',
+        ])->assertUnprocessable()->assertJsonValidationErrors('identity_card');
+        $this->postJson("/owner/contracts/{$contract['id']}/members", [
+            'name' => 'Nguoi Ba', 'identity_card' => '012345678903',
+            'phone' => '0911111111', 'relationship' => 'Bạn',
+        ])->assertUnprocessable()->assertJsonValidationErrors('phone');
+        $this->postJson("/owner/contracts/{$contract['id']}/members", [
+            'name' => 'Nguoi Bon', 'identity_card' => '079111111111',
+            'phone' => '0911111114', 'relationship' => 'Bạn',
+        ])->assertUnprocessable()->assertJsonValidationErrors('identity_card');
+        $this->postJson("/owner/contracts/{$contract['id']}/members", [
+            'name' => 'Nguoi Nam', 'identity_card' => '012345678904',
+            'phone' => '0901234567', 'relationship' => 'Bạn',
+        ])->assertUnprocessable()->assertJsonValidationErrors('phone');
 
         // Chỉ số mới < cũ -> 422
         $this->postJson('/owner/utilities', [
@@ -254,23 +273,39 @@ class TV3NegativeRulesTest extends TestCase
         // Trang chi tiết có form thêm người ở cùng.
         $this->get("/owner/contracts/{$contract->id}")->assertSuccessful()->assertSee('Người ở cùng');
 
+        $membersUrl = "/owner/contracts/{$contract->id}/members";
+        $this->postJson($membersUrl, [
+            'name' => 'Người Thử', 'identity_card' => '012345678901',
+        ])->assertJsonValidationErrors(['phone', 'relationship']);
+        $this->postJson($membersUrl, [
+            'name' => 'Người 123', 'identity_card' => '012345678901',
+            'phone' => '0911111111', 'relationship' => 'Bạn',
+        ])->assertJsonValidationErrors('name');
+        $this->postJson($membersUrl, [
+            'name' => 'Người Thử', 'identity_card' => '012345678901',
+            'phone' => '0911111111', 'relationship' => 'Bạn cùng phòng',
+        ])->assertJsonValidationErrors('relationship');
+
         // Thêm người ở cùng qua web -> quay về chi tiết.
-        $this->post("/owner/contracts/{$contract->id}/members", [
-            'name' => 'Nguoi o cung', 'identity_card' => '012345678901', 'phone' => '0911111111',
+        $this->post($membersUrl, [
+            'name' => 'Nguoi o cung', 'identity_card' => '012345678901',
+            'phone' => '0911111111', 'relationship' => 'Bạn',
         ])->assertRedirect(route('owner.contracts.show', $contract));
         $this->assertDatabaseHas('contract_members', ['contract_id' => $contract->id, 'identity_card' => '012345678901']);
         $member = \App\Models\ContractMember::query()->where('contract_id', $contract->id)->first();
 
         // Vượt quá số người -> quay về kèm lỗi (không 500).
-        $this->post("/owner/contracts/{$contract->id}/members", [
-            'name' => 'Nguoi 2', 'identity_card' => '012345678902',
+        $this->post($membersUrl, [
+            'name' => 'Nguoi Hai', 'identity_card' => '012345678902',
+            'phone' => '0911111112', 'relationship' => 'Bạn',
         ]);
-        $this->post("/owner/contracts/{$contract->id}/members", [
-            'name' => 'Nguoi 3', 'identity_card' => '012345678903',
+        $this->post($membersUrl, [
+            'name' => 'Nguoi Ba', 'identity_card' => '012345678903',
+            'phone' => '0911111113', 'relationship' => 'Bạn',
         ])->assertSessionHasErrors('member');
 
         // Xóa người ở cùng qua web.
-        $this->post("/owner/contracts/{$contract->id}/members", [
+        $this->post($membersUrl, [
             'action' => 'remove', 'member_id' => $member->id,
         ])->assertRedirect(route('owner.contracts.show', $contract));
         $this->assertDatabaseMissing('contract_members', ['id' => $member->id]);
@@ -281,9 +316,10 @@ class TV3NegativeRulesTest extends TestCase
             ->assertSee('Thêm người ở cùng')
             ->assertSee($contract->contract_code)
             ->assertSee('Tổng quan');
-        $this->post("/owner/contracts/{$contract->id}/members", [
+        $this->post($membersUrl, [
             'contract_id' => $contract->id,
             'name' => 'Nguoi tu trang them', 'identity_card' => '012345678999',
+            'phone' => '0911111114', 'relationship' => 'Khác',
         ])->assertRedirect('/owner/tenants/create');
         $this->assertDatabaseHas('contract_members', ['contract_id' => $contract->id, 'identity_card' => '012345678999']);
     }

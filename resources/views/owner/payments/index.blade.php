@@ -53,6 +53,7 @@
   <div class="panel animate-up delay-3 skeleton-box">
     @php
       $methodLabels = ['cash' => 'Tiền mặt', 'qr' => 'QR', 'bank_transfer' => 'Chuyển khoản (cũ)', 'online' => 'Online (cũ)'];
+      $filterMethodLabels = ['cash' => 'Tiền mặt', 'qr' => 'QR'];
       $payStatusLabels = ['pending' => 'Đang chờ', 'success' => 'Thành công', 'failed' => 'Thất bại', 'cancelled' => 'Đã hủy'];
     @endphp
     <div class="panel-head d-flex flex-wrap gap-3 justify-content-between align-items-center border-bottom pb-3 hide-on-skeleton">
@@ -62,7 +63,7 @@
         <input type="month" name="month" id="filterMonth" class="form-control form-control-sm w-auto shadow-none" value="{{ $filters['month'] ?? '' }}">
         <select name="method" id="filterMethod" class="form-select form-select-sm w-auto shadow-none fw-semibold">
           <option value="">Tất cả hình thức</option>
-          @foreach($methodLabels as $value => $label)
+          @foreach($filterMethodLabels as $value => $label)
             <option value="{{ $value }}" @selected(($filters['method'] ?? '') === $value)>{{ $label }}</option>
           @endforeach
         </select>

@@ -208,6 +208,11 @@
           @csrf
           @method('PUT')
           <input type="hidden" name="status" value="rejected">
+          <div class="text-start mb-3">
+            <label for="rejectRepairReason" class="form-label fw-semibold small">Lý do từ chối <span class="text-danger">*</span></label>
+            <textarea id="rejectRepairReason" name="owner_note" class="form-control" rows="3" maxlength="1000" required
+                      placeholder="Giải thích vì sao yêu cầu sửa chữa bị từ chối...">{{ old('owner_note') }}</textarea>
+          </div>
           <div class="d-flex gap-2">
             <button type="button" class="btn btn-light flex-grow-1 py-2 fw-semibold" data-bs-dismiss="modal" style="border-radius: 12px; font-size: 13.5px;">
               Hủy bỏ
