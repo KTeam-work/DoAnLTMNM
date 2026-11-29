@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Log;
 
 class ChatController extends Controller
 {
+    // lấy danh sách cuộc trò chuyện và tin nhắn
     public function index(Request $request, ?Conversation $conversation = null)
     {
         $user = $request->user();
@@ -29,6 +30,7 @@ class ChatController extends Controller
         return view('chat.index', compact('conversation', 'conversations', 'messages', 'user'));
     }
 
+    // bắt đầu cuộc trò chuyện từ phòng
     public function start(Request $request, Room $room)
     {
         abort_unless($request->user()->role === 'tenant', 403);
@@ -39,6 +41,7 @@ class ChatController extends Controller
         return redirect()->route('chat.show', $conversation);
     }
 
+    // bắt đầu cuộc trò chuyện từ hợp đồng
     public function startFromContract(Request $request, Contract $contract)
     {
         abort_unless($request->user()->role === 'tenant' && $contract->tenant_id === $request->user()->id, 404);
@@ -51,6 +54,7 @@ class ChatController extends Controller
         return redirect()->route('chat.show', $conversation);
     }
 
+    // gửi tin nhắn trong cuộc trò chuyện
     public function send(Request $request, Conversation $conversation)
     {
         abort_unless($conversation->includes($request->user()->id), 404);
@@ -67,6 +71,7 @@ class ChatController extends Controller
         return response()->json(['id' => $message->id, 'conversation_id' => $conversation->id, 'sender_id' => $message->sender_id, 'body' => $message->body, 'created_at' => $message->created_at->toISOString()], 201);
     }
 
+    // đánh dấu tất cả tin nhắn trong cuộc trò chuyện là đã đọc
     public function read(Request $request, Conversation $conversation)
     {
         abort_unless($conversation->includes($request->user()->id), 404);

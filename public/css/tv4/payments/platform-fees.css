@@ -10,3 +10,19 @@
 .fee-explainer{display:flex;gap:13px;align-items:flex-start;margin-top:20px;padding:17px 20px;border:1px solid #d8e9eb;border-radius:14px;background:#f3faf9;color:#236c6c}.fee-explainer>i{font-size:18px;line-height:1.2}.fee-explainer strong{font-size:13px}.fee-explainer p{margin:4px 0 0;color:#617f80;font-size:12px;line-height:1.6}
 .fee-modal .modal-content{border:0;border-radius:20px;overflow:hidden;box-shadow:0 20px 60px rgba(12,35,64,.2)}.fee-modal .modal-header{padding:21px 24px;border-bottom:1px solid #edf2f5}.fee-modal .modal-title{color:#102b49;font-weight:800}.fee-modal .modal-body{padding:24px}.fee-modal .modal-footer{border-top:1px solid #edf2f5;padding:16px 24px}.fee-modal img{border:1px solid #e3edf1;border-radius:14px;padding:8px;margin:4px auto 16px}.fee-modal .fee-status{color:#718596}
 @media(max-width:700px){.platform-fees-page{padding:22px 16px 45px}.fee-breadcrumb{margin-bottom:20px}.fee-header{align-items:flex-start;flex-direction:column;margin-bottom:20px}.fee-header h1{font-size:27px}.fee-history-link{width:100%}.fee-overview{grid-template-columns:1fr;gap:12px}.fee-card{padding:19px 20px}.fee-card-top{margin-bottom:14px}.fee-panel-heading{padding:20px;align-items:flex-start}.fee-panel-heading h2{font-size:17px}.fee-table th,.fee-table td{padding-left:18px;padding-right:18px}.fee-explainer{padding:15px}}
+.fee-checkout{padding:24px 28px;text-align:center;background:#f8faf9}
+.fee-checkout .alert{font-size:14px;line-height:1.5;border-radius:12px}
+.fee-qr-card{display:flex;flex-direction:column;align-items:center;padding:20px;background:#fff;border:1px solid #e2ebe7;border-radius:18px;box-shadow:0 8px 24px rgba(24,65,49,.06);color:#718078;font-size:13px}
+.fee-qr-label{color:#16845a;font-size:11px;font-weight:800;letter-spacing:.12em}
+.fee-qr-image{display:block;width:210px;max-width:100%;height:auto;margin:12px auto;border:1px solid #e7eeeb;border-radius:12px}
+.fee-checkout-amount{margin-top:3px;color:#102b27;font-size:26px;line-height:1.3}
+.fee-checkout-amount small{font-size:16px}
+.fee-checkout-details{margin-top:14px;overflow:hidden;background:#fff;border:1px solid #e2ebe7;border-radius:14px;text-align:left}
+.fee-detail-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
+.fee-detail-row+.fee-detail-row{border-top:1px solid #edf2ef}
+.fee-detail-row span,.fee-detail-row strong{display:block}
+.fee-detail-row span{color:#788780;font-size:12px}
+.fee-detail-row strong{color:#193b32;font-size:15px}
+.fee-copy{padding:6px 10px;border:1px solid #d8e8df;border-radius:8px;background:#f2faf5;color:#16724e;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}
+.fee-copy:hover{background:#e2f4e9}
+.fee-checkout .fee-status{margin:14px 0 0;color:#718078}

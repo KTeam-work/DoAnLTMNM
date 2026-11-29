@@ -35,7 +35,7 @@ class ChatbotService
             'ten_nguoi_dung' => $user?->name ?? 'Khách',
         ];
 
-        // NGƯỜI THUÊ (TENANT) HOẶC KHÁCH CHƯA ĐĂNG NHẬP
+        // người thuê hoặc khách
         if ($role === 'tenant' || !$user) {
          
             $rooms = Room::with(['property.owner', 'amenities'])
@@ -278,7 +278,7 @@ class ChatbotService
             $context['danh_sach_phong'] = $this->formatRooms($rooms);
         }
 
-        // 3. QUẢN TRỊ VIÊN (ADMIN)
+        // 3. admin
         elseif ($role === 'admin') {
             $totalUsers = User::count();
             $totalOwners = User::where('role', 'owner')->count();

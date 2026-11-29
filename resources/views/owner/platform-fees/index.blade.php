@@ -48,14 +48,33 @@
     @endphp
     <div class="modal fade fee-modal" data-status-url="{{ route('owner.platform-fees.status', $payment) }}" id="fee-modal-{{ $payment->id }}" tabindex="-1" aria-labelledby="fee-title-{{ $payment->id }}" aria-hidden="true"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
       <div class="modal-header"><h2 class="modal-title fs-5" id="fee-title-{{ $payment->id }}">Nộp phí nền tảng</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div>
-      <div class="modal-body text-center">@if(!config('services.sepay.webhook_token'))<div class="alert alert-warning text-start">Chưa cấu hình mã xác thực webhook SePay; chỉ có thể giả lập. Không chuyển tiền thật.</div>@else<div class="alert alert-info text-start">Quét mã để nộp phí qua SePay. Giữ nguyên nội dung chuyển khoản để hệ thống nhận diện.</div>@endif
-        <img src="{{ $qrUrl }}" alt="Mã QR minh họa nộp phí" class="img-fluid" style="max-width:220px;">
-        <p class="mb-1">Hóa đơn {{ $payment->invoice?->invoice_code }}</p><p class="fw-bold fs-5">{{ number_format(ceil((float) $payment->platform_fee), 0, ',', '.') }} đ</p><p class="text-muted small">Nội dung chuyển khoản: <strong>{{ $feeCode }}</strong></p><p class="small fee-status" aria-live="polite">Đang chờ thanh toán.</p>
-      </div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Đóng</button>@if(app()->environment('local', 'testing'))<form action="{{ route('owner.platform-fees.simulate', $payment) }}" method="POST" data-no-ajax="true">@csrf<button class="btn btn-success" type="submit">Giả lập webhook SePay</button></form>@endif</div>
+      <div class="modal-body fee-checkout">
+        <div class="fee-qr-card">
+          <div class="fee-qr-label"><i class="bi bi-qr-code" aria-hidden="true"></i> MÃ QR SEPAY</div>
+          <img src="{{ $qrUrl }}" alt="Mã QR nộp phí qua SePay" class="fee-qr-image">
+          <span>Hóa đơn {{ $payment->invoice?->invoice_code }}</span>
+          <strong class="fee-checkout-amount">{{ number_format(ceil((float) $payment->platform_fee), 0, ',', '.') }} <small>đ</small></strong>
+        </div>
+        <div class="fee-checkout-details">
+          <div class="fee-detail-row"><div><span>Nội dung chuyển khoản</span><strong>{{ $feeCode }}</strong></div><button type="button" class="fee-copy" data-copy="{{ $feeCode }}"><i class="bi bi-copy" aria-hidden="true"></i> Sao chép</button></div>
+          <div class="fee-detail-row"><div><span>Số tiền (VNĐ)</span><strong>{{ (int) ceil((float) $payment->platform_fee) }}</strong></div><button type="button" class="fee-copy" data-copy="{{ (int) ceil((float) $payment->platform_fee) }}"><i class="bi bi-copy" aria-hidden="true"></i> Sao chép</button></div>
+        </div>
+        <p class="small fee-status" aria-live="polite">Đang chờ thanh toán.</p>
+      </div><div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Đóng</button></div>
     </div></div></div>
   @endif
 @endforeach
 <script>
+document.querySelectorAll('.fee-copy').forEach(button => {
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(button.dataset.copy);
+      button.textContent = 'Đã sao chép';
+    } catch (_) {
+      button.textContent = 'Không sao chép được';
+    }
+  });
+});
 document.querySelectorAll('.fee-modal').forEach(modal => {
   let timer;
   const check = async () => {

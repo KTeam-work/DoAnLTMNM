@@ -65,7 +65,7 @@
                   </li>
                   <li class="nav-item dropdown">
                       <a class="app-nav-link dropdown-toggle text-decoration-none
-                          {{ request()->routeIs('appointments.*', 'chat.*', 'chatbot.*') ? 'active' : '' }}"
+                          {{ request()->routeIs('appointments.*', 'chat.*') ? 'active' : '' }}"
                           href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                           Lịch &amp; hỗ trợ
                       </a>
@@ -77,7 +77,6 @@
                               @endphp
                               <li><a class="dropdown-item {{ request()->routeIs('chat.*') ? 'active' : '' }}" href="{{ route('chat.index') }}" data-no-ajax="true">Tin nhắn @if($unreadChatCount)<span class="badge bg-danger">{{ $unreadChatCount }}</span>@endif</a></li>
                           @endif
-                          <li><a class="dropdown-item {{ request()->routeIs('chatbot.*') ? 'active' : '' }}" href="{{ route('chatbot.index') }}">Trợ lý AI</a></li>
                       </ul>
                   </li>
                   <li class="nav-item dropdown">

@@ -82,9 +82,7 @@ class GeminiService
         throw new Exception($lastError ?: 'Gemini không trả về nội dung.');
     }
 
-    /**
-     * Nhận diện chỉ số từ ảnh công tơ điện hoặc đồng hồ nước.
-     */
+    // Công tơ điện nước
     public function scanMeterReading(string $imagePath, string $mimeType, ?string $type = null): array
     {
         $apiKey = config('services.gemini.key');
