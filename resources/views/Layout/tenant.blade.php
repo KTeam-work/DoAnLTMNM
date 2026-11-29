@@ -47,6 +47,17 @@
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="{{ asset('js/app-ajax-nav.js') }}"></script>
+    <script src="{{ asset('js/room-availability.js') }}?v={{ filemtime(public_path('js/room-availability.js')) }}" defer></script>
+    <script>
+        // Cập nhật danh sách phòng khi người thuê quay lại tab đang mở.
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState !== 'visible') return;
+            const path = window.location.pathname.replace(/\/+$/, '') || '/';
+            if (path === '/rooms' || path === '/tenant/dashboard') {
+                window.location.reload();
+            }
+        });
+    </script>
 
     @stack('scripts')
 </body>

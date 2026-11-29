@@ -208,9 +208,9 @@
                                     <div class="form-text small">Email của khách thuê để nhận thông báo hợp đồng.</div>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Số CCCD / CMND</label>
-                                    <input type="text" name="walkin_identity_card" id="walkinIdCard" class="form-control" placeholder="Ví dụ: 012345678901" value="{{ old('walkin_identity_card') }}" maxlength="12" pattern="[0-9]{9}|[0-9]{12}">
-                                    <div class="form-text small">Gồm 9 hoặc 12 số định danh để lưu vào hồ sơ hợp đồng.</div>
+                                    <label class="form-label">Số CCCD <span class="text-danger">*</span></label>
+                                    <input type="text" name="walkin_identity_card" id="walkinIdCard" class="form-control" inputmode="numeric" placeholder="Ví dụ: 012345678901" value="{{ old('walkin_identity_card') }}" maxlength="12" pattern="[0-9]{12}">
+                                    <div class="form-text small">Gồm đúng 12 chữ số để lưu vào hồ sơ hợp đồng.</div>
                                 </div>
                             </div>
                         </div>
@@ -551,7 +551,7 @@
                     if (walkinName) { walkinName.required = true; walkinName.disabled = false; }
                     if (walkinPhone) { walkinPhone.required = true; walkinPhone.disabled = false; }
                     if (walkinEmail) { walkinEmail.required = true; walkinEmail.disabled = false; }
-                    if (walkinIdCard) { walkinIdCard.disabled = false; }
+                    if (walkinIdCard) { walkinIdCard.required = true; walkinIdCard.disabled = false; }
                 } else {
                     if (existingSec) existingSec.classList.remove('d-none');
                     if (walkinSec) walkinSec.classList.add('d-none');
@@ -563,7 +563,7 @@
                     if (walkinName) { walkinName.required = false; walkinName.disabled = true; }
                     if (walkinPhone) { walkinPhone.required = false; walkinPhone.disabled = true; }
                     if (walkinEmail) { walkinEmail.required = false; walkinEmail.disabled = true; }
-                    if (walkinIdCard) { walkinIdCard.disabled = true; }
+                    if (walkinIdCard) { walkinIdCard.required = false; walkinIdCard.disabled = true; }
                 }
             }
 
@@ -611,8 +611,8 @@
                         }
 
                         var idCardVal = walkinIdCard ? walkinIdCard.value.trim() : '';
-                        if (idCardVal && !/^\d{9}$|^\d{12}$/.test(idCardVal)) {
-                            alert('Số CCCD/CMND không hợp lệ (phải gồm đúng 9 hoặc 12 số).');
+                        if (!/^[0-9]{12}$/.test(idCardVal)) {
+                            alert('Số CCCD phải gồm đúng 12 chữ số.');
                             if (walkinIdCard) walkinIdCard.focus();
                             e.preventDefault();
                             return false;

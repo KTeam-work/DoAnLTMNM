@@ -143,21 +143,10 @@
             @forelse ($rooms as $room)
                 @php
                     $images = json_decode($room->images ?? '[]', true);
-
-                    $roomImage = is_array($images)
-                        ? ($images[0] ?? null)
-                        : null;
-
+                    $roomImage = $room->post_image ?: (is_array($images) ? ($images[0] ?? null) : null);
                     if ($roomImage && !\Illuminate\Support\Str::startsWith($roomImage, ['http://', 'https://', '//'])) {
                         $roomImage = asset('storage/' . ltrim($roomImage, '/'));
                     }
-
-                    if (!$roomImage && !empty($room->post_image)) {
-                        $roomImage = \Illuminate\Support\Str::startsWith($room->post_image, ['http://', 'https://', '//'])
-                            ? $room->post_image
-                            : asset('storage/' . ltrim($room->post_image, '/'));
-                    }
-
                     $favoriteId = $favoriteIdsByRoom[(int) $room->id] ?? null;
                     $isFavorite = $favoriteId !== null;
                 @endphp

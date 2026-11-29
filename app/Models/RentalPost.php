@@ -26,6 +26,12 @@ class RentalPost extends Model
         ];
     }
 
+    public function scopeVisibleNow(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where('status', 'published')
+            ->where(fn ($q) => $q->whereNull('published_at')->orWhere('published_at', '<=', now()))
+            ->where(fn ($q) => $q->whereNull('expired_at')->orWhere('expired_at', '>', now()));
+    }
     public function room(): BelongsTo
     {
         return $this->belongsTo(Room::class);

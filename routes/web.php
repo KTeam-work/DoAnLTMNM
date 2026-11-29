@@ -326,6 +326,8 @@ Route::get('/rooms/compare', [\App\Http\Controllers\Tenant\RoomCompareController
 Route::post('/rooms/compare/{room}', [\App\Http\Controllers\Tenant\RoomCompareController::class, 'store'])->name('rooms.compare.store');
 Route::delete('/rooms/compare/{room}', [\App\Http\Controllers\Tenant\RoomCompareController::class, 'destroy'])->name('rooms.compare.destroy');
 
+Route::get('/rooms/{id}/availability', [AppointmentController::class, 'availability'])->whereNumber('id')->name('rooms.availability');
+
 Route::get('/rooms/{id}', [RoomController::class, 'show'])
     ->name('rooms.show');
 

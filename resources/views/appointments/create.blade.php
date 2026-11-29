@@ -30,6 +30,9 @@
             </div>
         @endif
 
+        @if (request()->hasAny(['id', 'room_id']) && !$selectedRoom)
+            <div class="alert alert-warning" role="alert">Phòng này hiện không còn được đăng cho thuê. Vui lòng chọn phòng khác.</div>
+        @endif
         {{-- QUAY LẠI --}}
         <div class="mb-4">
             @if ($selectedRoom)
