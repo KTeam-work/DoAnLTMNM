@@ -143,6 +143,24 @@ class PostReportController extends Controller
                 'resolved_at' => $nextStatus === 'investigating' ? null : now(),
             ]);
 
+            if ($nextStatus === 'dismissed'
+                && $post->status === 'hidden'
+                && $post->moderation_state === RentalPost::AWAITING_REVIEW
+                && $post->publication_cycle === $report->publication_cycle
+                && !PostReport::where('rental_post_id', $post->id)
+                    ->where('publication_cycle', $report->publication_cycle)
+                    ->whereIn('status', ['pending', 'investigating', 'resolved'])->exists()) {
+                $post->update([
+                    'moderation_state' => null,
+                    'moderation_reason' => null,
+                    'moderation_hidden_at' => null,
+                ]);
+                if ($owner) {
+                    Notification::notify($owner->id, 'Báo cáo tin đăng đã bị bác bỏ',
+                        "Báo cáo về tin \"{$post->title}\" đã bị bác bỏ. Bạn có thể đăng lại tin trong mục quản lý tin đăng.",
+                        'info', 'rental_post', $post->id);
+                }
+            }
             if ($starting || $report->isClosed()) {
                 $this->notifyReporter($report, $post, $note);
             }

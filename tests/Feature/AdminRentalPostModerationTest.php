@@ -249,6 +249,9 @@ class AdminRentalPostModerationTest extends TestCase
         ])->assertSessionHasNoErrors();
         $this->assertSame(RentalPost::AWAITING_REVIEW, $this->post->fresh()->moderation_state);
         $this->put($reportUrl, ['status' => 'dismissed', 'admin_note' => 'Ảnh chính xác.'])->assertSessionHasNoErrors();
+        $this->assertSame('hidden', $this->post->fresh()->status);
+        $this->assertNull($this->post->fresh()->moderation_state);
+        $this->assertDatabaseHas('notifications', ['user_id' => $this->owner->id, 'title' => 'Báo cáo tin đăng đã bị bác bỏ']);
         $this->putJson($reportUrl, ['status' => 'resolved', 'action_taken' => 'owner_banned', 'admin_note' => 'Thử sửa kết quả'])
             ->assertJsonValidationErrors('status');
         $this->assertSame('active', $this->owner->fresh()->status);
