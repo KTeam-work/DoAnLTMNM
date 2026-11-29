@@ -157,6 +157,10 @@ class InvoiceController extends Controller
             return back()->with('error', 'Không thể đổi hạn thanh toán cho hóa đơn đã thanh toán hoặc đã hủy.');
         }
 
+        if ($invoice->status === 'pending' || $invoice->payments()->where('status', 'pending')->exists()) {
+            return back()->with('error', 'Không thể đổi hạn khi khách thuê đã báo thanh toán. Hãy xác nhận hoặc từ chối giao dịch trước.');
+        }
+
         $data = $request->validate([
             'due_date' => ['required', 'date'],
         ]);
@@ -204,7 +208,7 @@ class InvoiceController extends Controller
             return back()->with('error', 'Hóa đơn này đã ở trạng thái đã hủy trước đó.');
         }
 
-        if ($invoice->payments()->where('status', 'pending')->exists()) {
+        if ($invoice->status === 'pending' || $invoice->payments()->where('status', 'pending')->exists()) {
             return back()->with('error', 'Không thể hủy hóa đơn đang có giao dịch thanh toán chờ xác nhận.');
         }
 

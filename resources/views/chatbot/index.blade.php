@@ -35,26 +35,32 @@
     // Danh sách câu hỏi gợi ý nhanh theo vai trò
     $suggestions = match($currentRole) {
         'owner' => [
-            'Báo cáo tổng quan khu trọ tháng này',
-            'Tôi còn bao nhiêu phòng trống?',
-            'Có những hóa đơn nào chưa thanh toán?',
-            'Tỷ lệ lấp đầy phòng trọ hiện tại',
-            'Doanh thu tháng này của tôi là bao nhiêu?',
+            'Tháng này tôi đã thu được bao nhiêu tiền?',
+            'Có bao nhiêu hóa đơn chưa thu và tổng tiền?',
+            'Lịch xem phòng hoặc yêu cầu sửa chữa nào đang chờ?',
+            'Hợp đồng nào sắp hết hạn trong 30 ngày?',
+            'Tỷ lệ lấp đầy và số phòng trống hiện tại?',
         ],
         'admin' => [
-            'Thống kê người dùng toàn hệ thống',
-            'Tổng số phòng và tỷ lệ phòng trống',
-            'Tổng số khu trọ đang hoạt động',
-            'Có bao nhiêu chủ trọ và người thuê?',
+            'Tổng quan người dùng, phòng và hợp đồng toàn hệ thống?',
+            'Có bao nhiêu yêu cầu mở khóa đang chờ?',
+            'Có bao nhiêu tin đăng chờ duyệt và báo cáo cần xử lý?',
+            'Phí nền tảng đã thu và đang chờ thu là bao nhiêu?',
+            'Tổng giá trị giao dịch thành công?',
         ],
         default => [
-            'Có những phòng nào đang còn trống?',
-            'Tìm phòng trọ giá dưới 3 triệu',
-            'Phòng nào ở được 3 người?',
-            'Phòng 12A còn trống không, giá bao nhiêu?',
-            'Hợp đồng thuê của tôi còn hạn bao lâu?',
-            'Tháng này tôi cần thanh toán bao nhiêu?',
+            'Tìm phòng đang đăng công khai giá dưới 3 triệu',
+            'Hóa đơn gần nhất của tôi bao nhiêu và hạn thanh toán khi nào?',
+            'Lịch xem phòng và hợp đồng của tôi hiện thế nào?',
+            'Yêu cầu sửa chữa của tôi đang được xử lý đến đâu?',
+            'Hướng dẫn so sánh phòng, thanh toán QR hoặc báo cáo tin đăng',
         ]
+    };
+
+    $welcomeDescription = match($currentRole) {
+        'owner' => 'Tôi có thể tra cứu số liệu khu trọ của bạn và hướng dẫn quản lý phòng, khách thuê, hợp đồng, điện nước, hóa đơn, lịch hẹn và sửa chữa.',
+        'admin' => 'Tôi có thể tra cứu thống kê toàn hệ thống và hướng dẫn quản lý tài khoản, duyệt tin đăng, xử lý báo cáo vi phạm.',
+        default => 'Tôi có thể giúp tìm phòng công khai và tra cứu lịch hẹn, hợp đồng, hóa đơn, thanh toán, sửa chữa của bạn.',
     };
 @endphp
 
@@ -163,13 +169,13 @@
                             <div>
                                 <h5>Xin chào {{ $currentUser?->name ?? 'bạn' }}! 👋</h5>
                                 <div style="font-size: 13px; color: var(--muted, #78837e);">
-                                    Tôi là trợ lý AI thông minh của <strong>Trọ Ơi</strong>. Tôi có thể hỗ trợ bạn những gì hôm nay?
+                                    {{ $welcomeDescription }}
                                 </div>
                             </div>
                         </div>
 
                         <p style="font-size: 13.5px; color: #475569; margin: 0 0 10px;">
-                            Bạn có thể hỏi tôi về thông tin phòng trọ, giá thuê, diện tích, tiện ích, hóa đơn điện nước hoặc tình trạng phòng đang hoạt động.
+                            Hãy hỏi về chức năng hoặc số liệu liên quan đến vai trò của bạn. Tôi chỉ tư vấn và tra cứu dữ liệu được phép, không tự thực hiện thao tác thay bạn.
                         </p>
 
                         <div class="welcome-chips">

@@ -661,12 +661,8 @@ class OwnerUtilitiesController extends Controller
             if ($periodStart->greaterThanOrEqualTo($targetDate)) {
                 $meta['cycle_error'] = 'Ngày chốt mới phải sau ngày chốt kỳ trước.';
             }
-            if ($dueDate && $targetDate->lessThan($dueDate->copy()->subDays(3))) {
-                $meta['cycle_error'] = 'Chưa đến thời gian ghi điện nước. Nếu người thuê trả phòng sớm, vui lòng xem hợp đồng để xử lý thanh lý.';
-                $meta['termination_required'] = true;
-            }
-            if ($dueDate && $targetDate->greaterThan($dueDate)) {
-                $meta['cycle_error'] = 'Ngày ghi phải từ ' . $dueDate->copy()->subDays(3)->format('d/m/Y') . ' đến ' . $dueDate->format('d/m/Y') . '.';
+            if ($dueDate && ($targetDate->lessThan($dueDate->copy()->subDays(3)) || $targetDate->greaterThan($dueDate))) {
+                $meta['cycle_error'] = 'Ngày chốt chỉ số phải từ ' . $dueDate->copy()->subDays(3)->format('d/m/Y') . ' đến ' . $dueDate->format('d/m/Y') . '.';
             }
             $meta['period_start'] = empty($meta['cycle_error']) ? $periodStart->toDateString() : null;
         }

@@ -16,6 +16,20 @@ class RoomDiscoveryTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_price_filters_accept_vietnamese_thousands_separators(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner', 'status' => 'active']);
+        $property = Property::create(['owner_id' => $owner->id, 'name' => 'Nhà A', 'type' => 'rooming_house', 'address' => 'Đường A', 'ward' => 'P1', 'district' => 'Q1', 'status' => 'active']);
+        $this->room($property, 'Phòng giá thấp');
+        $this->room($property, 'Phòng giá cao')->update(['price' => 4000000]);
+
+        $this->get(route('rooms.index', ['min_price' => '2.000.000', 'max_price' => '5.000.000']))
+            ->assertOk()->assertSee('Phòng giá cao')->assertDontSee('Phòng giá thấp');
+        $tenant = User::factory()->create(['role' => 'tenant', 'status' => 'active']);
+        $this->actingAs($tenant)->get(route('tenant.dashboard', ['max_price' => '2.000.000']))
+            ->assertOk()->assertSee('Phòng giá thấp')->assertDontSee('Phòng giá cao');
+    }
+
     private function room(Property $property, string $name, string $postStatus = 'published'): Room
     {
         $room = Room::create(['property_id' => $property->id, 'name' => $name, 'area' => 20, 'price' => 1000000, 'deposit' => 500000, 'max_people' => 2, 'status' => 'available']);

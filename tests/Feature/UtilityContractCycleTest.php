@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Models\UtilityReading;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class UtilityContractCycleTest extends TestCase
@@ -41,11 +43,75 @@ class UtilityContractCycleTest extends TestCase
         [$owner, $room, $contract] = $this->setupContract();
         $contract->forceFill(['start_date' => '2026-11-27', 'created_at' => now()])->save();
         $this->travelTo(\Carbon\Carbon::parse('2026-11-28 12:00:00', 'Asia/Ho_Chi_Minh'));
-        $payload = ['termination_type' => 'early', 'return_date' => '2026-11-28', 'electricity_new' => 105, 'electricity_price' => 3500, 'water_new' => 21, 'water_price' => 20000];
+        $payload = ['termination_type' => 'early', 'electricity_new' => 105, 'electricity_price' => 3500, 'water_new' => 21, 'water_price' => 20000];
         $this->actingAs($owner)->putJson(route('owner.contracts.terminate', $contract), $payload)->assertOk()->assertJsonPath('data.utility_total', 37500);
         $this->assertSame('terminated', $contract->fresh()->status);
         $this->assertSame('available', $room->fresh()->status);
         $this->assertEquals(37500, $contract->fresh()->termination->utilityInvoice->total);
+        $this->assertSame('2026-11-28', $contract->fresh()->termination->return_date->format('Y-m-d'));
+    }
+
+    public function test_termination_evidence_is_saved_and_only_available_to_the_contract_owner(): void
+    {
+        [$owner, , $contract] = $this->setupContract();
+        $contract->update(['deposit' => 4000000]);
+        Storage::fake('local');
+
+        $this->actingAs($owner)
+            ->get(route('owner.contracts.show', $contract))
+            ->assertOk()
+            ->assertSee('value="4.000.000"', false)
+            ->assertSee('id="damageAmountDisplay"', false);
+
+        $this->actingAs($owner)->put(route('owner.contracts.terminate', $contract), [
+            'termination_type' => 'early',
+            'return_date' => '2026-11-27',
+            'electricity_new' => 100,
+            'electricity_price' => 3500,
+            'water_new' => 20,
+            'water_price' => 20000,
+            'damage_amount' => 1500000,
+            'damage_description' => 'Vỡ cửa kính phòng tắm',
+            'evidence_files' => [
+                UploadedFile::fake()->create('damage-report.pdf', 10, 'application/pdf'),
+                UploadedFile::fake()->createWithContent('damage-photo.png', base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aN8AAAAASUVORK5CYII=')),
+            ],
+        ])->assertRedirect(route('owner.contracts.show', $contract));
+
+        $evidenceFiles = $contract->fresh()->termination->evidence_files;
+        $termination = $contract->fresh()->termination;
+        $damageInvoice = Invoice::query()->findOrFail($termination->damage_invoice_id);
+        $this->assertSame('1500000.00', $termination->damage_amount);
+        $this->assertSame('unpaid', $damageInvoice->status);
+        $this->assertSame('1500000.00', $damageInvoice->total);
+        $this->assertSame('Bồi thường hư hỏng: Vỡ cửa kính phòng tắm', $damageInvoice->items()->firstOrFail()->description);
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $contract->tenant_id,
+            'reference_type' => 'invoice',
+            'reference_id' => $damageInvoice->id,
+            'title' => 'Hóa đơn bồi thường hư hỏng',
+        ]);
+        Storage::disk('local')->assertExists($evidenceFiles[0]['path']);
+        Storage::disk('local')->assertExists($evidenceFiles[1]['path']);
+        $this->get(route('owner.contracts.termination-evidence', [$contract, 1]))->assertOk();
+        $this->get(route('owner.contracts.termination-evidence', [$contract, 2]))
+            ->assertOk()
+            ->assertHeader('content-type', 'image/png');
+        $this->get(route('owner.contracts.show', $contract))
+            ->assertOk()
+            ->assertSee('damage-report.pdf')
+            ->assertSee('damage-photo.png')
+            ->assertSee('Xem hóa đơn bồi thường');
+
+        $this->actingAs(User::query()->findOrFail($contract->tenant_id))
+            ->get(route('tenant.invoices.show', $damageInvoice))
+            ->assertOk()
+            ->assertSee('Bồi thường hư hỏng: Vỡ cửa kính phòng tắm');
+
+        $otherOwner = User::factory()->create(['role' => 'owner', 'status' => 'active']);
+        $this->actingAs($otherOwner)
+            ->get(route('owner.contracts.termination-evidence', [$contract, 1]))
+            ->assertNotFound();
     }
 
     public function test_contract_cannot_be_terminated_on_the_day_it_is_created(): void
@@ -80,7 +146,6 @@ class UtilityContractCycleTest extends TestCase
         $this->assertEquals(100, $first->electricity_old);
         $this->postJson(route('owner.invoices.store'), ['month' => '2026-11'])->assertCreated();
         $this->assertDatabaseHas('invoices', ['contract_id' => $contract->id, 'utility_reading_id' => $first->id]);
-        $this->postJson(route('owner.utilities.store'), $this->payload($room, '2026-11-25', 150, 26))->assertStatus(422);
         $this->getJson(route('owner.utilities.previous-reading', ['room_id' => $room->id, 'reading_date' => '2026-12-26']))
             ->assertOk()->assertJsonPath('period_start', '2026-11-24');
         $this->postJson(route('owner.utilities.store'), $this->payload($room, '2026-12-26', 180, 30))->assertCreated();
@@ -141,14 +206,18 @@ class UtilityContractCycleTest extends TestCase
         $this->assertDatabaseHas('invoices', ['contract_id' => $contract->id, 'utility_reading_id' => $reading->id]);
     }
 
-    public function test_early_and_late_readings_are_blocked_without_terminating_contract(): void
+    public function test_reading_date_must_be_within_three_days_before_the_due_date(): void
     {
         [$owner, $room, $contract] = $this->setupContract();
         $this->actingAs($owner)->getJson(route('owner.utilities.previous-reading', ['room_id' => $room->id, 'reading_date' => '2026-11-22']))
-            ->assertOk()->assertJsonPath('termination_required', true);
-        $this->postJson(route('owner.utilities.store'), $this->payload($room, '2026-11-22', 140, 25))->assertStatus(422);
+            ->assertOk()->assertJsonPath('cycle_error', 'Ngày chốt chỉ số phải từ 23/11/2026 đến 26/11/2026.');
+        foreach (['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26'] as $date) {
+            $this->getJson(route('owner.utilities.previous-reading', ['room_id' => $room->id, 'reading_date' => $date]))
+                ->assertOk()->assertJsonPath('cycle_error', null);
+        }
         $this->postJson(route('owner.utilities.store'), $this->payload($room, '2026-11-27', 140, 25))->assertStatus(422);
-        $this->postJson(route('owner.utilities.store'), $this->payload($room, '2026-11-26', 140, 25))->assertCreated();
+        $this->postJson(route('owner.utilities.store'), $this->payload($room, '2026-11-22', 140, 25))->assertStatus(422);
+        $this->postJson(route('owner.utilities.store'), $this->payload($room, '2026-11-23', 140, 25))->assertCreated();
         $this->assertSame('active', $contract->fresh()->status);
     }
 

@@ -91,6 +91,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 form.elements.max_price.value =
                     button.dataset.maxPrice;
 
+                form.elements.min_price.dispatchEvent(new Event('input', { bubbles: true }));
+                form.elements.max_price.dispatchEvent(new Event('input', { bubbles: true }));
+
                 searchRooms();
             });
         });
@@ -142,6 +145,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 )].some(input => input.value === value);
             } else {
                 field.value = value;
+                if (field.hasAttribute('data-vnd-input')) {
+                    field.dispatchEvent(new Event('input', { bubbles: true }));
+                }
             }
         }
 

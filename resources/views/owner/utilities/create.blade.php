@@ -62,6 +62,7 @@
     }
     $sourceVal = $reading ? 'Bản ghi hiện tại' : ($initialPrevious['source'] ?? 'Tự động từ hệ thống');
     $alreadyExists = ! $reading && ($initialPrevious['already_exists'] ?? false);
+    $inputsLocked = ! $reading && ($rooms->isEmpty() || $alreadyExists || !empty($initialPrevious['cycle_error']));
     $existingId = $initialPrevious['existing_id'] ?? null;
     $existingMonth = $initialPrevious['existing_month'] ?? null;
 @endphp
@@ -174,7 +175,7 @@
                             <div class="form-group">
                                 <label for="input-reading-date">Ngày chốt chỉ số <span>*</span></label>
                                 <input type="date" name="reading_date" id="input-reading-date" class="custom-input" value="{{ $prefillDate }}" required>
-                                <small class="text-muted">Ngày dự kiến theo hợp đồng. Có thể ghi từ 3 ngày trước đến đúng ngày dự kiến; hóa đơn thuộc tháng của kỳ dự kiến.</small>
+                                <small class="text-muted">Có thể chốt từ 3 ngày trước đến đúng ngày dự kiến theo hợp đồng; hóa đơn thuộc tháng của kỳ dự kiến.</small>
                             </div>
                         </div>
                     @endif
@@ -230,9 +231,9 @@
                         <div class="form-group">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <label class="mb-0">Chỉ số mới <span>*</span></label>
-                                <button type="button" class="btn btn-sm btn-outline-success border-0 p-0 text-decoration-none" style="font-size: 11.5px; font-weight: 600;" onclick="triggerScanFor('electricity')">Quét từ ảnh</button>
+                                <button type="button" data-reading-scan class="btn btn-sm btn-outline-success border-0 p-0 text-decoration-none" style="font-size: 11.5px; font-weight: 600;" onclick="triggerScanFor('electricity')" {{ $inputsLocked ? 'disabled' : '' }}>Quét từ ảnh</button>
                             </div>
-                            <input type="number" step="0.01" min="0" name="electricity_new" id="electricity_new" class="custom-input" value="{{ old('electricity_new', $reading?->electricity_new) }}" placeholder="Nhập số mới..." required autofocus>
+                            <input type="number" step="0.01" min="0" name="electricity_new" id="electricity_new" class="custom-input" value="{{ old('electricity_new', $reading?->electricity_new) }}" placeholder="Nhập số mới..." {{ $inputsLocked ? 'disabled' : '' }} required autofocus>
                             <div id="e-calc-feedback" class="calc-feedback"></div>
                         </div>
                         <div class="form-group">
@@ -257,9 +258,9 @@
                         <div class="form-group">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <label class="mb-0">Chỉ số mới <span>*</span></label>
-                                <button type="button" class="btn btn-sm btn-outline-success border-0 p-0 text-decoration-none" style="font-size: 11.5px; font-weight: 600;" onclick="triggerScanFor('water')">Quét từ ảnh</button>
+                                <button type="button" data-reading-scan class="btn btn-sm btn-outline-success border-0 p-0 text-decoration-none" style="font-size: 11.5px; font-weight: 600;" onclick="triggerScanFor('water')" {{ $inputsLocked ? 'disabled' : '' }}>Quét từ ảnh</button>
                             </div>
-                            <input type="number" step="0.01" min="0" name="water_new" id="water_new" class="custom-input" value="{{ old('water_new', $reading?->water_new) }}" placeholder="Nhập số mới..." required>
+                            <input type="number" step="0.01" min="0" name="water_new" id="water_new" class="custom-input" value="{{ old('water_new', $reading?->water_new) }}" placeholder="Nhập số mới..." {{ $inputsLocked ? 'disabled' : '' }} required>
                             <div id="w-calc-feedback" class="calc-feedback"></div>
                         </div>
                         <div class="form-group">
@@ -273,7 +274,7 @@
                     <a href="{{ route('owner.utilities.index', array_filter(['month' => $prefillMonth])) }}" class="btn-outline-brand">
                         Quay lại
                     </a>
-                    <button type="submit" class="btn-brand">
+                    <button type="submit" id="btn-submit-reading-bottom" class="btn-brand" {{ $inputsLocked ? 'disabled' : '' }}>
                         {{ $reading ? 'Cập nhật' : 'Lưu chỉ số' }}
                     </button>
                 </div>
@@ -335,7 +336,7 @@
                         <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1" style="font-size: 11px;">Tự động nhận diện</span>
                     </div>
 
-                    <div style="padding: 16px; font-size: 13px; color: #475569;">
+                    <fieldset id="scan-controls" {{ $inputsLocked ? 'disabled' : '' }} style="padding: 16px; font-size: 13px; color: #475569; {{ $inputsLocked ? 'opacity: .5;' : '' }}">
                         <p class="mb-3" style="line-height: 1.5; color: #64748b; font-size: 12.5px;">
                             Chụp hoặc tải ảnh mặt đồng hồ điện/nước. Hệ thống tự động nhận diện chữ số và điền vào ô tương ứng.
                         </p>
@@ -384,7 +385,7 @@
                         <!-- KẾT QUẢ QUÉT -->
                         <div id="scan-result-alert" class="mt-3 p-2 rounded-2 d-none" style="font-size: 12px;"></div>
 
-                    </div>
+                    </fieldset>
                 </div>
             </div>
 
@@ -413,6 +414,10 @@ document.addEventListener('DOMContentLoaded', function () {
     const cycleError = document.getElementById('cycle-error');
     const terminationLink = document.getElementById('termination-link');
     const submitReading = document.getElementById('btn-submit-reading');
+    const submitReadingBottom = document.getElementById('btn-submit-reading-bottom');
+    const scanControls = document.getElementById('scan-controls');
+    let readingLocked = {{ $inputsLocked ? 'true' : 'false' }};
+    let readingVersion = 0;
     let previousRequest = null;
     const duplicateMonthSpan = document.getElementById('duplicate-month');
     const duplicateEditLink = document.getElementById('duplicate-edit-link');
@@ -490,15 +495,24 @@ document.addEventListener('DOMContentLoaded', function () {
         if (summaryGrandTotal) summaryGrandTotal.textContent = `${formatNumber(eMoney + wMoney)}đ`;
     }
 
+    function setReadingLocked(locked) {
+        readingLocked = locked;
+        [inputENew, inputWNew, submitReading, submitReadingBottom, scanControls, ...document.querySelectorAll('[data-reading-scan]')]
+            .forEach(element => { if (element) element.disabled = locked; });
+        if (scanControls) scanControls.style.opacity = locked ? '.5' : '';
+        if (locked) document.getElementById('scan-loading')?.classList.add('d-none');
+    }
+
     function fetchPrevious() {
         if (isEditing || !selectRoom || !inputDate) return;
+        readingVersion++;
+        if (previousRequest) previousRequest.abort();
+        setReadingLocked(true);
         const roomId = selectRoom.value;
         const date = inputDate.value;
-        if (!roomId || !date) { if (submitReading) submitReading.disabled = true; return; }
+        if (!roomId || !date) return;
 
-        if (previousRequest) previousRequest.abort();
         previousRequest = new AbortController();
-        if (submitReading) submitReading.disabled = true;
 
         const params = new URLSearchParams({ room_id: roomId, reading_date: date });
         if (legacyDate && legacyDate.value) params.set('previous_reading_date', legacyDate.value);
@@ -517,7 +531,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
                 if (legacyGroup) legacyGroup.hidden = !data.needs_previous_date;
                 if (legacyDate) legacyDate.required = Boolean(data.needs_previous_date);
-                if (submitReading) submitReading.disabled = Boolean(data.cycle_error || data.already_exists);
+                setReadingLocked(Boolean(data.cycle_error || data.already_exists));
                 if (data.electricity_old !== undefined) {
                     if (inputEOld) inputEOld.value = data.electricity_old;
                     if (inputWOld) inputWOld.value = data.water_old;
@@ -602,6 +616,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (legacyDate) legacyDate.value = '';
     }
     if (selectRoom) selectRoom.addEventListener('change', () => { suggestRoomDate(); fetchPrevious(); });
+    if (inputDate) inputDate.addEventListener('input', fetchPrevious);
     if (inputDate) inputDate.addEventListener('change', fetchPrevious);
     if (legacyDate) legacyDate.addEventListener('change', fetchPrevious);
 
@@ -640,6 +655,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const scanResultAlert = document.getElementById('scan-result-alert');
 
     window.setScanType = function (type) {
+        if (readingLocked) return;
         currentScanType = type;
         if (type === 'electricity') {
             typeOptE?.classList.add('active');
@@ -651,6 +667,7 @@ document.addEventListener('DOMContentLoaded', function () {
     };
 
     window.triggerScanFor = function (type) {
+        if (readingLocked) return;
         window.setScanType(type);
         scanFileInput?.click();
     };
@@ -670,6 +687,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (scanDropzone && scanFileInput) {
         scanDropzone.addEventListener('click', function (e) {
+            if (readingLocked) return;
             if (e.target.closest('button')) return;
             scanFileInput.click();
         });
@@ -696,6 +714,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     window.startMeterScan = function (e) {
         if (e) e.stopPropagation();
+        if (readingLocked) return;
         if (!selectedScanFile) {
             alert('Vui lòng chọn ảnh công tơ trước khi quét.');
             return;
@@ -710,6 +729,7 @@ document.addEventListener('DOMContentLoaded', function () {
         formData.append('meter_type', currentScanType);
         formData.append('_token', '{{ csrf_token() }}');
 
+        const scanVersion = readingVersion;
         fetch('{{ route("owner.utilities.scan-meter") }}', {
             method: 'POST',
             headers: {
@@ -725,6 +745,7 @@ document.addEventListener('DOMContentLoaded', function () {
             return data;
         })
         .then(data => {
+            if (readingLocked || scanVersion !== readingVersion) return;
             if (scanLoading) scanLoading.classList.add('d-none');
             if (dropzonePreview) dropzonePreview.classList.remove('d-none');
 

@@ -186,7 +186,11 @@ class AppointmentController extends Controller
             ->where('tenant_id', Auth::id())
             ->findOrFail($id);
 
-        if (!in_array($appointment->status, ['pending', 'confirmed', 'rescheduled'], true)) {
+        if ($appointment->status === 'confirmed') {
+            return back()->with('error', 'Chủ trọ đã xác nhận lịch này nên bạn không thể hủy.');
+        }
+
+        if (!in_array($appointment->status, ['pending', 'rescheduled'], true)) {
             return back()->with('error', 'Lịch hẹn này không thể hủy.');
         }
 

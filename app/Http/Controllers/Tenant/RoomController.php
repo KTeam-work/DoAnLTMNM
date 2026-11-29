@@ -56,11 +56,13 @@ class RoomController extends Controller
 
         // Lọc giá thuê.
         if ($request->filled('min_price')) {
-            $query->where('price', '>=', $request->input('min_price'));
+            $minPrice = str_replace('.', '', (string) $request->input('min_price'));
+            if (ctype_digit($minPrice)) $query->where('price', '>=', $minPrice);
         }
 
         if ($request->filled('max_price')) {
-            $query->where('price', '<=', $request->input('max_price'));
+            $maxPrice = str_replace('.', '', (string) $request->input('max_price'));
+            if (ctype_digit($maxPrice)) $query->where('price', '<=', $maxPrice);
         }
 
         // Lọc diện tích.

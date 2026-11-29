@@ -60,10 +60,10 @@
                             <input class="form-control"
                                 id="max_price"
                                 name="max_price"
-                                type="number"
-                                min="0"
-                                value="{{ request('max_price') }}"
-                                placeholder="Ví dụ: 3000000">
+                                type="text"
+                                inputmode="numeric" data-vnd-input
+                                value="{{ request('max_price') !== null && request('max_price') !== '' ? number_format((float) str_replace('.', '', request('max_price')), 0, ',', '.') : '' }}"
+                                placeholder="Ví dụ: 3.000.000">
                         </div>
                     </div>
 
@@ -367,5 +367,6 @@
 @endsection
 
 @push('scripts')
+    <script src="{{ asset('js/vnd-input.js') }}" defer></script>
     <script src="{{ asset('js/favorite-toggle.js') }}"></script>
 @endpush
