@@ -57,6 +57,7 @@
 
             <form
                 id="editRoomForm"
+                data-room-amounts
                 method="POST"
                 action="{{ route('owner.rooms.update', $room) }}"
                 novalidate>
@@ -151,10 +152,14 @@
                             step="1"
                             class="form-control @error('max_people') is-invalid @enderror"
                             value="{{ old('max_people', $room->max_people) }}"
+                            @if($occupantsCount > 0) aria-describedby="roomOccupantsHint" @endif
                             required>
                         @error('max_people')
                             <div class="invalid-feedback">{{ $message }}</div>
                         @enderror
+                        @if($occupantsCount > 0)
+                            <div class="form-text" id="roomOccupantsHint">Đã đăng ký {{ $occupantsCount }} người ở.</div>
+                        @endif
                     </div>
 
                     <div class="col-md-6">
@@ -169,8 +174,9 @@
                                 id="price"
                                 name="price"
                                 type="text"
+                                inputmode="numeric"
                                 class="form-control @error('price') is-invalid @enderror @if(!empty($hasActiveContract)) bg-light @endif"
-                                value="{{ old('price') ? number_format((float) preg_replace('/[^\d]/', '', old('price')), 0, ',', '.') : number_format((float) $room->price, 0, ',', '.') }}"
+                                value="{{ !empty($hasActiveContract) ? number_format((float) $room->price, 0, ',', '.') : old('price', number_format((float) $room->price, 0, ',', '.')) }}"
                                 placeholder="Ví dụ: 3.000.000"
                                 required
                                 @if(!empty($hasActiveContract)) readonly @endif
@@ -182,7 +188,7 @@
                                 Giá thuê được cố định theo hợp đồng thuê đang có hiệu lực.
                             </div>
                         @else
-                            <div class="form-text text-primary fw-medium" id="pricePreview" style="font-size: 12px; min-height: 18px;"></div>
+                            <div class="form-text text-primary fw-medium" data-price-preview style="font-size: 12px; min-height: 18px;"></div>
                         @endif
                         @error('price')
                             <div class="invalid-feedback d-block">{{ $message }}</div>
@@ -202,10 +208,10 @@
                                 name="deposit"
                                 type="text"
                                 class="form-control @error('deposit') is-invalid @enderror @if(!empty($hasActiveContract)) bg-light @endif"
-                                value="{{ old('deposit') ? number_format((float) preg_replace('/[^\d]/', '', old('deposit')), 0, ',', '.') : number_format((float) $room->deposit, 0, ',', '.') }}"
+                                value="{{ number_format((float) (!empty($hasActiveContract) ? $room->deposit : $room->price), 0, ',', '.') }}"
                                 placeholder="Ví dụ: 3.000.000"
                                 required
-                                @if(!empty($hasActiveContract)) readonly @endif
+                                readonly
                                 autocomplete="off">
                             <span class="input-group-text">đ</span>
                         </div>
@@ -214,7 +220,8 @@
                                 Tiền đặt cọc đang được bảo lưu theo hợp đồng.
                             </div>
                         @else
-                            <div class="form-text text-primary fw-medium" id="depositPreview" style="font-size: 12px; min-height: 18px;"></div>
+                            <div class="form-text text-primary fw-medium" data-deposit-preview style="font-size: 12px; min-height: 18px;"></div>
+                            <div class="form-text">Tiền đặt cọc tự động bằng giá thuê.</div>
                         @endif
                         @error('deposit')
                             <div class="invalid-feedback d-block">{{ $message }}</div>
@@ -380,7 +387,8 @@
 </main>
 
 @push('scripts')
-    <script src="{{ asset('js/tv3/rooms/edit.js') }}"></script>
+    <script src="{{ asset('js/tv3/rooms/amounts.js') }}?v={{ filemtime(public_path('js/tv3/rooms/amounts.js')) }}"></script>
+    <script src="{{ asset('js/tv3/rooms/edit.js') }}?v={{ filemtime(public_path('js/tv3/rooms/edit.js')) }}"></script>
 @endpush
 
 

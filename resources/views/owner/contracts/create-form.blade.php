@@ -57,6 +57,14 @@
         </div>
     </div>
 
+    @if (isset($errors) && $errors->any())
+        <div class="alert alert-danger" role="alert">
+            <ul class="mb-0">
+                @foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach
+            </ul>
+        </div>
+    @endif
+
     @if($rooms->isEmpty())
         <div class="alert alert-warning">Chưa có phòng trống thuộc khu trọ của bạn. Hãy <a href="{{ route('owner.rooms.create') }}">tạo phòng</a> trước.</div>
     @else
@@ -101,13 +109,6 @@
             <h2 class="panel-title">Thông tin hợp đồng</h2>
             <form method="POST" action="{{ route('owner.contracts.store') }}" id="contractForm">
                 @csrf
-                @if (isset($errors) && $errors->any())
-                    <div class="alert alert-danger">
-                        <ul class="mb-0">
-                            @foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach
-                        </ul>
-                    </div>
-                @endif
                 <div class="row g-3">
                     <div class="col-md-12">
                         <label for="roomSelect" class="form-label">Phòng trống <span class="text-danger">*</span></label>

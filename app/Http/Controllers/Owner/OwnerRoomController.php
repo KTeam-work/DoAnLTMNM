@@ -55,21 +55,11 @@ class OwnerRoomController extends Controller
     {
         $owner = $this->actingOwner($request);
 
-        // Chuẩn hóa tiền tệ trước khi validate (loại bỏ ký tự không phải số như dấu chấm, phẩy phân cách)
-        $cleanPrice = preg_replace('/[^\d]/', '', (string) $request->input('price'));
-        $cleanDeposit = preg_replace('/[^\d]/', '', (string) $request->input('deposit'));
-        $request->merge([
-            'price' => $cleanPrice !== '' ? $cleanPrice : null,
-            'deposit' => $cleanDeposit !== '' ? $cleanDeposit : null,
-        ]);
-
         $data = $request->validate([
             'property_id' => ['required', 'integer', 'exists:properties,id'],
             'floor' => ['nullable', 'integer', 'min:0'],
             'name' => ['required', 'string', 'max:100'],
             'area' => ['required', 'numeric', 'min:0.01'],
-            'price' => ['required', 'numeric', 'min:0'],
-            'deposit' => ['required', 'numeric', 'min:0', 'same:price'],
             'max_people' => ['required', 'integer', 'min:1'],
             'description' => ['nullable', 'string'],
             'status' => ['nullable', 'in:available,pending,rented,maintenance,hidden'],
@@ -79,13 +69,6 @@ class OwnerRoomController extends Controller
             'property_id.required' => 'Vui lòng chọn khu trọ.',
             'property_id.exists' => 'Khu trọ không tồn tại trong hệ thống.',
             'name.required' => 'Vui lòng nhập tên phòng.',
-            'price.required' => 'Vui lòng nhập giá thuê phòng.',
-            'price.numeric' => 'Giá thuê phải là một số hợp lệ.',
-            'price.min' => 'Giá thuê không được nhỏ hơn 0.',
-            'deposit.required' => 'Vui lòng nhập tiền đặt cọc.',
-            'deposit.numeric' => 'Tiền đặt cọc phải là một số hợp lệ.',
-            'deposit.min' => 'Tiền đặt cọc không được nhỏ hơn 0.',
-            'deposit.same' => 'Tiền đặt cọc phải bằng giá thuê phòng.',
             'area.required' => 'Vui lòng nhập diện tích phòng.',
             'area.numeric' => 'Diện tích phòng phải là một số.',
             'max_people.required' => 'Vui lòng nhập sức chứa.',
@@ -93,6 +76,7 @@ class OwnerRoomController extends Controller
 
         ]);
 
+        $data += $this->validateRoomAmounts($request);
         $amenityIds = $request->input('amenities', []);
         unset($data['amenities']);
 
@@ -203,7 +187,8 @@ class OwnerRoomController extends Controller
         // Chỉ cho phép sửa phòng thuộc nhà trọ của chủ trọ hiện tại.
         $this->authorizeRoomOwner($room, $owner);
 
-        $hasActiveContract = $room->contracts()->where('status', 'active')->exists() || $room->status === 'rented';
+        $hasActiveContract = $room->isOccupied();
+        $occupantsCount = $room->currentOccupantsCount();
 
         $properties = Property::query()
             ->where('owner_id', $owner->id)
@@ -216,7 +201,7 @@ class OwnerRoomController extends Controller
                 ->orWhereIn('amenities.id', $room->amenities->pluck('id'));
         })->orderBy('name')->get();
 
-        return view('owner.rooms.edit', compact('room', 'properties', 'amenities', 'hasActiveContract'));
+        return view('owner.rooms.edit', compact('room', 'properties', 'amenities', 'hasActiveContract', 'occupantsCount'));
     }
 
     /**
@@ -228,35 +213,10 @@ class OwnerRoomController extends Controller
 
         $this->authorizeRoomOwner($room, $owner);
 
-        $hasActiveContract = $room->contracts()->where('status', 'active')->exists() || $room->status === 'rented';
 
         // Không cho phép đổi nhà trọ của phòng đã tạo
         $request->merge([
             'property_id' => $room->property_id,
-        ]);
-
-        // Nếu phòng đang có hợp đồng thuê hoạt động hoặc đang được thuê:
-        if ($hasActiveContract) {
-            // Giá thuê và tiền cọc được cố định theo hợp đồng
-            $request->merge([
-                'price' => $room->price,
-                'deposit' => $room->deposit,
-            ]);
-
-            // Không thể chuyển trạng thái về "Còn trống" khi hợp đồng còn hiệu lực
-            if ($request->input('status') === 'available') {
-                return back()->withInput()->withErrors([
-                    'status' => 'Phòng đang có hợp đồng thuê đang có hiệu lực. Không thể chuyển trạng thái về "Còn trống" khi chưa thanh lý hợp đồng.',
-                ]);
-            }
-        }
-
-        // Chuẩn hóa tiền tệ trước khi validate
-        $cleanPrice = preg_replace('/[^\d]/', '', (string) $request->input('price'));
-        $cleanDeposit = preg_replace('/[^\d]/', '', (string) $request->input('deposit'));
-        $request->merge([
-            'price' => $cleanPrice !== '' ? $cleanPrice : null,
-            'deposit' => $cleanDeposit !== '' ? $cleanDeposit : null,
         ]);
 
         $data = $request->validate([
@@ -264,8 +224,6 @@ class OwnerRoomController extends Controller
             'floor' => ['nullable', 'integer', 'min:0'],
             'name' => ['required', 'string', 'max:100'],
             'area' => ['required', 'numeric', 'min:0.01'],
-            'price' => ['required', 'numeric', 'min:0'],
-            'deposit' => ['required', 'numeric', 'min:0', 'lte:price'],
             'max_people' => ['required', 'integer', 'min:1'],
             'description' => ['nullable', 'string'],
             'status' => [
@@ -276,18 +234,29 @@ class OwnerRoomController extends Controller
             'amenities.*' => ['integer', 'exists:amenities,id'],
         ], [
             'name.required' => 'Vui lòng nhập tên phòng.',
-            'price.required' => 'Vui lòng nhập giá thuê phòng.',
-            'price.numeric' => 'Giá thuê phải là một số hợp lệ.',
-            'deposit.required' => 'Vui lòng nhập tiền đặt cọc.',
-            'deposit.numeric' => 'Tiền đặt cọc phải là một số hợp lệ.',
         ]);
 
         $amenityIds = $request->input('amenities', []);
         unset($data['amenities']);
 
-        DB::transaction(function () use ($room, $owner, $data, $amenityIds) {
+        DB::transaction(function () use ($request, $room, $owner, $data, $amenityIds) {
             $property = $owner->properties()->lockForUpdate()->findOrFail($room->property_id);
             $currentRoom = $property->rooms()->lockForUpdate()->findOrFail($room->id);
+            if (! $currentRoom->isOccupied()) {
+                $data += $this->validateRoomAmounts($request);
+            } elseif ($data['status'] === 'available') {
+                throw ValidationException::withMessages([
+                    'status' => 'Phòng đang có hợp đồng thuê đang có hiệu lực. Không thể chuyển trạng thái về "Còn trống" khi chưa thanh lý hợp đồng.',
+                ]);
+            }
+
+            $occupantsCount = $currentRoom->currentOccupantsCount();
+            if ($data['max_people'] < $occupantsCount) {
+                throw ValidationException::withMessages([
+                    'max_people' => "Phòng đang có {$occupantsCount} người đã đăng ký ở. Sức chứa phải từ {$occupantsCount} người trở lên.",
+                ]);
+            }
+
             $this->validateRoomName($property, $data, $currentRoom);
             $this->validatePropertyAmenities($property, $amenityIds, $currentRoom);
             $currentRoom->update($data);
@@ -297,6 +266,32 @@ class OwnerRoomController extends Controller
         return redirect()
             ->route('owner.rooms.index')
             ->with('success', 'Cập nhật phòng thành công.');
+    }
+
+    private function validateRoomAmounts(Request $request): array
+    {
+        $amounts = $request->only(['price', 'deposit']);
+        foreach ($amounts as $field => $amount) {
+            if ((is_string($amount) || is_int($amount))
+                && preg_match('/^(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)$/D', (string) $amount)) {
+                $amounts[$field] = ltrim(str_replace('.', '', (string) $amount), '0') ?: '0';
+            }
+        }
+
+        return validator($amounts, [
+            'price' => ['bail', 'required', 'integer', 'min:0', 'max:9999999999999'],
+            'deposit' => ['bail', 'required', 'integer', 'min:0', 'max:9999999999999', 'same:price'],
+        ], [
+            'price.required' => 'Vui lòng nhập giá thuê phòng.',
+            'price.integer' => 'Giá thuê phải là số nguyên hợp lệ.',
+            'price.min' => 'Giá thuê không được nhỏ hơn 0.',
+            'price.max' => 'Giá thuê không được vượt quá 9.999.999.999.999 đồng.',
+            'deposit.required' => 'Vui lòng nhập tiền đặt cọc.',
+            'deposit.integer' => 'Tiền đặt cọc phải là số nguyên hợp lệ.',
+            'deposit.min' => 'Tiền đặt cọc không được nhỏ hơn 0.',
+            'deposit.max' => 'Tiền đặt cọc không được vượt quá 9.999.999.999.999 đồng.',
+            'deposit.same' => 'Tiền đặt cọc phải bằng giá thuê phòng.',
+        ])->validate();
     }
 
     private function validateRoomName(Property $property, array $data, ?Room $room = null): void

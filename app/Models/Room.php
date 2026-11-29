@@ -32,6 +32,12 @@ class Room extends Model
         return $this->contracts()->where('status', 'active');
     }
 
+    public function currentOccupantsCount(): int
+    {
+        return $this->activeContracts()->withCount('members')->get()
+            ->sum(fn (Contract $contract) => 1 + $contract->members_count);
+    }
+
     public function scopeAvailableForPublicListing(Builder $query): Builder
     {
         return $query->where('status', 'available')

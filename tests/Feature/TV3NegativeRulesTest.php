@@ -195,6 +195,40 @@ class TV3NegativeRulesTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('start_date');
     }
 
+    public function test_direct_contract_rejects_a_room_that_entered_maintenance_after_form_opened(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner', 'status' => 'active']);
+        $property = Property::create([
+            'owner_id' => $owner->id, 'name' => 'Nhà trọ A', 'type' => 'rooming_house',
+            'address' => 'Đường A', 'district' => 'Quận 1', 'ward' => 'Phường 1', 'status' => 'active',
+        ]);
+        $room = Room::create([
+            'property_id' => $property->id, 'name' => 'A101', 'status' => 'available',
+            'area' => 25, 'price' => 3000000, 'deposit' => 3000000, 'max_people' => 2,
+        ]);
+
+        $createUrl = route('owner.contracts.create', ['room_id' => $room->id]);
+        $this->actingAs($owner)->get($createUrl)->assertOk()->assertSee('A101');
+        $room->update(['status' => 'maintenance']);
+
+        $this->from($createUrl)->post(route('owner.contracts.store'), [
+            'room_id' => $room->id,
+            'tenant_mode' => 'walkin',
+            'walkin_name' => 'Khách vãng lai',
+            'walkin_phone' => '0901234567',
+            'walkin_email' => 'maintenance-walkin@example.com',
+            'start_date' => now()->addDay()->toDateString(),
+            'end_date' => now()->addYear()->toDateString(),
+            'initial_electricity_reading' => 0,
+            'initial_water_reading' => 0,
+        ])->assertRedirect($createUrl)->assertSessionHasErrors('room_id');
+
+        $this->get($createUrl)->assertOk()->assertSee('Phòng đang bảo trì, không thể lập hợp đồng.');
+        $this->assertSame('maintenance', $room->fresh()->status);
+        $this->assertDatabaseMissing('contracts', ['room_id' => $room->id]);
+        $this->assertDatabaseMissing('users', ['email' => 'maintenance-walkin@example.com']);
+    }
+
     public function test_tv3_web_forms_create_and_update(): void
     {
         config()->set('app.demo_guest', true); // bật demo mode cho guest test
@@ -246,7 +280,7 @@ class TV3NegativeRulesTest extends TestCase
             'name' => 'Vệ sinh', 'unit' => 'tháng', 'price' => 50000,
         ])->assertRedirect(route('owner.services.index'));
         $this->assertDatabaseHas('services', ['owner_id' => $owner->id, 'name' => 'Vệ sinh']);
-        $service = \App\Models\Service::query()->where('owner_id', $owner->id)->first();
+        $service = $owner->services()->where('name', 'Vệ sinh')->sole();
 
         // Trang Sửa load đúng dữ liệu
         $this->get("/owner/services/{$service->id}")->assertSuccessful()->assertSee('Vệ sinh');

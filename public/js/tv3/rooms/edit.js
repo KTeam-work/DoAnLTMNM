@@ -1,6 +1,9 @@
 
 document.addEventListener('DOMContentLoaded', function () {
     const form = document.getElementById('editRoomForm');
+    if (!form || form.dataset.editRoomInitialized) return;
+    form.dataset.editRoomInitialized = 'true';
+
     const saveButton = document.getElementById('saveButton');
 
     const fields = {
@@ -8,7 +11,6 @@ document.addEventListener('DOMContentLoaded', function () {
         area: document.getElementById('area'),
         people: document.getElementById('max_people'),
         price: document.getElementById('price'),
-        deposit: document.getElementById('deposit'),
         status: document.getElementById('status') || document.getElementById('status_disabled'),
         description: document.getElementById('description')
     };
@@ -24,40 +26,12 @@ document.addEventListener('DOMContentLoaded', function () {
         hidden: 'Đang ẩn'
     };
 
-    function formatMoney(value) {
-        const raw = String(value).replace(/\D/g, '');
-        if (!raw) return '0đ';
-        const number = Number(raw);
-        if (!Number.isFinite(number)) return '0đ';
-
-        return new Intl.NumberFormat('vi-VN', {
-            maximumFractionDigits: 0
-        }).format(number) + 'đ';
-    }
-
-    function formatWords(num) {
-        if (!num || num <= 0) return '';
-        if (num >= 1e9) {
-            const ty = (num / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
-            return `${ty} tỷ đồng`;
-        }
-        if (num >= 1e6) {
-            const tr = (num / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
-            return `${tr} triệu đồng`;
-        }
-        if (num >= 1e3) {
-            const k = (num / 1e3).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
-            return `${k} nghìn đồng`;
-        }
-        return `${num.toLocaleString('vi-VN')} đồng`;
-    }
-
     function updatePreview() {
         document.getElementById('previewName').textContent =
             fields.name.value.trim() || 'Chưa đặt tên phòng';
 
         document.getElementById('previewPrice').textContent =
-            formatMoney(fields.price.value);
+            `${fields.price.value || '0'}đ`;
 
         document.getElementById('previewArea').textContent =
             fields.area.value || '0';
@@ -67,50 +41,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         document.getElementById('previewStatus').textContent =
             fields.status ? (statusLabels[fields.status.value] || fields.status.value) : '';
-
-        // Chuẩn hóa giá thuê và tiền cọc về dạng số
-        const rawPrice = String(fields.price.value).replace(/\D/g, '');
-        const rawDeposit = String(fields.deposit.value).replace(/\D/g, '');
-
-        const priceNum = rawPrice ? parseInt(rawPrice, 10) : 0;
-        const depositNum = rawDeposit ? parseInt(rawDeposit, 10) : 0;
-
-        // Định dạng giá thuê
-        if (rawPrice) {
-            fields.price.value = priceNum.toLocaleString('vi-VN');
-            document.getElementById('pricePreview').textContent =
-                '≈ ' + formatWords(priceNum);
-        } else {
-            document.getElementById('pricePreview').textContent = '';
-        }
-
-        // Kiểm tra và định dạng tiền cọc
-        if (rawPrice && priceNum > 0) {
-            fields.deposit.max = priceNum;
-        } else {
-            fields.deposit.removeAttribute('max');
-        }
-
-        if (rawDeposit) {
-            fields.deposit.value = depositNum.toLocaleString('vi-VN');
-
-            if (rawPrice && depositNum > priceNum) {
-                fields.deposit.classList.add('is-invalid');
-
-                document.getElementById('depositPreview').textContent =
-                    'Tiền cọc không được lớn hơn giá thuê';
-            } else {
-                fields.deposit.classList.remove('is-invalid');
-
-                document.getElementById('depositPreview').textContent =
-                    '≈ ' + formatWords(depositNum);
-            }
-        } else {
-            fields.deposit.classList.remove('is-invalid');
-            document.getElementById('depositPreview').textContent = '';
-        }
-
-        }
 
         const statusNote = document.getElementById('statusNote');
         const notes = {
@@ -144,20 +74,11 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         const area = Number(fields.area.value);
-        const price = Number(String(fields.price.value).replace(/\D/g, ''));
-        const deposit = Number(String(fields.deposit.value).replace(/\D/g, ''));
         const people = Number(fields.people.value);
 
-        if (area <= 0 || price < 0 || deposit < 0 || people < 1) {
+        if (area <= 0 || people < 1) {
             event.preventDefault();
-            alert('Vui lòng kiểm tra diện tích, giá thuê, tiền cọc và sức chứa.');
-            return;
-        }
-
-        if (deposit > price) {
-            event.preventDefault();
-            alert('Tiền cọc không được lớn hơn tiền thuê phòng.');
-            fields.deposit.focus();
+            alert('Vui lòng kiểm tra diện tích và sức chứa.');
             return;
         }
 
@@ -167,7 +88,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     window.addEventListener('beforeunload', function (event) {
-        if (!submitted && hasChanges()) {
+        if (form.isConnected && !submitted && hasChanges()) {
             event.preventDefault();
             event.returnValue = '';
         }
