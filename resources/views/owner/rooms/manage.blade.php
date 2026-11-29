@@ -327,7 +327,7 @@
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label fw-semibold">Tiền đặt cọc (đ) <span class="text-danger">*</span></label>
-                                    <input id="modal_deposit" name="deposit" type="text" value="{{ old('deposit') }}" class="form-control" placeholder="Ví dụ: 3.000.000" required autocomplete="off">
+                                    <input id="modal_deposit" name="deposit" type="text" value="{{ old('deposit') }}" class="form-control" placeholder="Bằng giá thuê" required readonly autocomplete="off">
                                     <div class="form-text text-primary fw-medium" id="modalDepositPreview" style="font-size: 11.5px; min-height: 18px;"></div>
                                     <div id="modalDepositError" class="text-danger small mt-1" style="display: none;">Tiền cọc không được lớn hơn tiền thuê.</div>
                                 </div>
@@ -401,6 +401,16 @@
             }
             setupCurFmt('modal_price', 'modalPricePreview');
             setupCurFmt('modal_deposit', 'modalDepositPreview');
+            var price = document.getElementById('modal_price');
+            var deposit = document.getElementById('modal_deposit');
+            if (price && deposit) {
+                function syncDeposit() {
+                    deposit.value = price.value;
+                    deposit.dispatchEvent(new Event('input'));
+                }
+                price.addEventListener('input', syncDeposit);
+                syncDeposit();
+            }
 
             @if ($errors->has('name') && old('property_id'))
                 const modal = document.getElementById('createRoomModal');

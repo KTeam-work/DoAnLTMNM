@@ -76,19 +76,13 @@
         ===================================================== -->
 
         @php
-            $totalTenants = $tenants->count() + $tenants->reduce(function ($carry, $t) {
-                return $carry + optional($t->rentedContracts)->flatMap->members->count();
-            }, 0);
-            $staying = $tenants->filter(fn ($tenant) => $tenant->rentedContracts->first()?->status === 'active')->count();
+            $allContracts = $tenants->flatMap->rentedContracts;
+            $totalTenants = $allContracts->count() + $allContracts->sum(fn ($contract) => $contract->members->count());
+            $staying = $allContracts->where('status', 'active')->sum(fn ($contract) => 1 + $contract->members->count());
+            $isExpiring = fn ($c) => $c && $c->status === 'active' && $c->end_date && $c->end_date->isFuture() && $c->end_date->lte(now()->addDays(60));
+            $expiringCount = $allContracts->filter($isExpiring)->sum(fn ($c) => 1 + $c->members->count());
+            $activeContractsCount = $allContracts->where('status', 'active')->count();
         @endphp
-        <!-- =====================================================
-             SEGMENTED FILTER TABS (NO ICONS)
-        ===================================================== -->
-        @php
-            $expiringCount = $tenants->filter(fn($t) => ($c = $t->rentedContracts->first()) && $c->status === 'active' && $c->end_date && \Carbon\Carbon::parse($c->end_date)->diffInDays(now(), false) > -60)->count();
-            $activeContractsCount = $tenants->flatMap->rentedContracts->where('status', 'active')->count();
-        @endphp
-
         <div class="segmented-filter-wrapper mb-4">
             <div class="segmented-filter-bar" role="tablist">
                 <button type="button" class="segmented-tab active" data-filter="all">
@@ -216,9 +210,10 @@
 
                     <tbody>
                         @forelse($tenants as $tenant)
+                            @foreach($tenant->rentedContracts as $contract)
                             @php
-                                $contract = $tenant->rentedContracts->first();
-                                $isExp = $contract && $contract->status === 'active' && $contract->end_date && \Carbon\Carbon::parse($contract->end_date)->diffInDays(now(), false) > -60;
+
+                                $isExp = $isExpiring($contract);
                                 $hasActive = $contract && $contract->status === 'active';
                                 $isLeft = $contract && $contract->status === 'terminated';
                                 $statusVal = $isExp ? 'leaving' : ($hasActive ? 'active' : ($isLeft ? 'left' : 'pending'));
@@ -265,10 +260,10 @@
                                     @endif
                                 </td>
                                 <td class="text-end">
-                                    <a href="{{ route('owner.tenants.show', $tenant->id) }}" class="btn btn-action text-decoration-none">Hồ sơ</a>
+                                    <a href="{{ route('owner.tenants.show', ['id' => $tenant->id, 'contract' => $contract->id]) }}" class="btn btn-action text-decoration-none">Hồ sơ</a>
                                 </td>
                             </tr>
-                            @foreach($contract?->members ?? [] as $member)
+                            @foreach($contract->members as $member)
                             <tr class="tenant-row" data-status="{{ $statusVal }}" data-expiring="{{ $isExp ? '1' : '0' }}" data-active-contract="{{ $hasActive ? '1' : '0' }}">
                                 <td>
                                     <div class="d-flex align-items-center gap-3">
@@ -307,6 +302,7 @@
                                 </td>
                                 <td class="text-end"><span class="text-muted small">—</span></td>
                             </tr>
+                            @endforeach
                             @endforeach
                         @empty
                             <tr><td colspan="7" class="text-center text-muted py-5">Chưa có người thuê nào.</td></tr>
