@@ -372,23 +372,36 @@
 @push('scripts')
     <script src="{{ asset('js/tv2/appointments/create.js') }}"></script>
     <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            var form = document.getElementById('appointmentCreateForm');
-            if (form) {
-                form.addEventListener('submit', function(e) {
-                    var phoneInput = document.getElementById('phone');
-                    if (phoneInput) {
-                        var phoneVal = phoneInput.value.trim();
-                        if (!/^0[0-9]{9}$/.test(phoneVal)) {
-                            e.preventDefault();
-                            alert('Số điện thoại không hợp lệ! Vui lòng nhập đúng 10 chữ số và bắt đầu bằng số 0.');
-                            phoneInput.focus();
-                            return false;
-                        }
-                    }
-                });
-            }
-        });
+        (() => {
+            const form = document.getElementById('appointmentCreateForm');
+            if (!form) return;
+
+            const button = form.querySelector('button[type="submit"]');
+            const phoneInput = form.elements.phone;
+
+            form.addEventListener('submit', (event) => {
+                if (button.disabled) {
+                    event.preventDefault();
+                    return;
+                }
+
+                if (!/^0[0-9]{9}$/.test(phoneInput.value.trim())) {
+                    event.preventDefault();
+                    alert('Số điện thoại không hợp lệ! Vui lòng nhập đúng 10 chữ số và bắt đầu bằng số 0.');
+                    phoneInput.focus();
+                    return;
+                }
+
+                const label = button.textContent.trim();
+                button.disabled = true;
+                button.textContent = 'Đang gửi…';
+
+                window.addEventListener('pageshow', () => {
+                    button.disabled = false;
+                    button.textContent = label;
+                }, { once: true });
+            });
+        })();
     </script>
 @endpush
 

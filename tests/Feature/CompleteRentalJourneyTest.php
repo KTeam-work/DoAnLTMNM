@@ -56,11 +56,14 @@ class CompleteRentalJourneyTest extends TestCase
             ->assertDontSee('status=completed', false)
             ->assertDontSee('dot-completed');
 
-        $this->post(route('owner.contracts.store'), ['tenant_mode' => 'existing', 'room_id' => $room->id, 'tenant_id' => $tenant->id, 'start_date' => '2026-11-26', 'end_date' => '2027-11-26', 'rent' => 1000000, 'deposit' => 500000, 'payment_cycle' => 'monthly', 'status' => 'active'])->assertSessionHasNoErrors()->assertRedirect();
+        $this->post(route('owner.contracts.store'), [
+            'tenant_mode' => 'existing', 'room_id' => $room->id, 'tenant_id' => $tenant->id,
+            'start_date' => '2026-11-26', 'end_date' => '2027-11-26', 'payment_cycle' => 'monthly',
+            'initial_electricity_reading' => 100, 'initial_water_reading' => 20, 'status' => 'active',
+        ])->assertSessionHasNoErrors()->assertRedirect();
         $contract = Contract::where('room_id', $room->id)->firstOrFail();
         $this->assertSame('active', $contract->status);
         $this->assertSame('rented', $room->fresh()->status);
-        $this->putJson(route('owner.contracts.initial-utilities', $contract), ['initial_electricity_reading' => 100, 'initial_water_reading' => 20])->assertOk();
 
         $this->travelTo(\Carbon\Carbon::parse('2026-12-26 09:00:00'));
         $this->postJson(route('owner.utilities.store'), ['room_id' => $room->id, 'reading_date' => '2026-12-26', 'electricity_new' => 140, 'electricity_price' => 3500, 'water_new' => 25, 'water_price' => 20000])->assertCreated();

@@ -14,6 +14,7 @@ use App\Models\UtilityReading;
 use App\Models\Invoice;
 use App\Services\ResendService;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -80,19 +81,16 @@ class OwnerContractController extends Controller{
         $rooms = Room::query()
             ->whereHas('property', fn ($query) => $query->where('owner_id', $owner->id)->where('status', 'active'))
             ->where('status', 'available')
+            ->whereDoesntHave('contracts', fn ($query) => $query->whereIn('status', ['draft', 'active']))
             ->with('property:id,name')
             ->orderBy('name')
             ->get();
-        $selectedRoomId = old('room_id', $request->input('room_id'));
-        $selectedPropertyId = $rooms->firstWhere('id', $selectedRoomId)?->property_id;
-
-        // Danh sách tất cả lịch hẹn xem phòng của chủ trọ (pending & confirmed)
-        $appointments = DB::table('viewing_appointments as va')
+        // Chỉ lấy lịch hẹn chưa dùng để lập hợp đồng cho các phòng còn trống.
+        $appointments = $this->unusedContractAppointments($owner)
             ->join('users as u', 'u.id', '=', 'va.tenant_id')
             ->join('rooms as r', 'r.id', '=', 'va.room_id')
             ->join('properties as p', 'p.id', '=', 'r.property_id')
-            ->where('p.owner_id', $owner->id)
-            ->whereIn('va.status', ['pending', 'confirmed'])
+            ->whereIn('va.room_id', $rooms->modelKeys())
             ->orderByDesc('va.created_at')
             ->select([
                 'va.id',
@@ -110,6 +108,20 @@ class OwnerContractController extends Controller{
                 'va.message',
             ])
             ->get();
+
+        $selectedAppointment = $appointments->firstWhere('id', $request->integer('viewing_appointment_id'));
+        if ($request->filled('viewing_appointment_id') && ! $selectedAppointment) {
+            return redirect()->route('owner.contracts.create')
+                ->withErrors(['viewing_appointment_id' => 'Yêu cầu này không còn dùng được để tạo hợp đồng.']);
+        }
+
+        $selectedRoomId = $selectedAppointment?->room_id ?? old('room_id', $request->input('room_id'));
+        $selectedRoom = $rooms->firstWhere('id', $selectedRoomId);
+        $selectedPropertyId = $selectedRoom?->property_id;
+        $roomTerminations = $this->roomTerminations($owner)->whereIn('c.room_id', $rooms->modelKeys())
+            ->get()->unique('room_id')
+            ->filter(fn ($termination) => isset($termination->electricity_new, $termination->water_new))
+            ->keyBy('room_id');
 
         // Nhóm lịch hẹn theo từng phòng (độc nhất theo tenant_id)
         $appointmentsByRoom = [];
@@ -179,7 +191,38 @@ class OwnerContractController extends Controller{
         // Dùng để chọn nhanh người thuê + phòng khi tạo hợp đồng.
         $requests = $appointments->take(20);
 
-        return view('owner.contracts.create-form', compact('rooms', 'tenants', 'services', 'requests', 'appointmentsByRoom', 'selectedPropertyId'));
+        return view('owner.contracts.create-form', compact('rooms', 'tenants', 'services', 'requests', 'appointmentsByRoom', 'selectedPropertyId', 'selectedRoomId', 'selectedRoom', 'selectedAppointment', 'roomTerminations'));
+    }
+
+    private function roomTerminations(User $owner): Builder
+    {
+        return DB::table('contract_terminations as ct')
+            ->join('contracts as c', 'c.id', '=', 'ct.contract_id')
+            ->where('c.owner_id', $owner->id)
+            ->where('c.status', 'terminated')
+            ->orderByDesc('ct.return_date')
+            ->orderByDesc('ct.id')
+            ->select('c.room_id', 'ct.electricity_new', 'ct.water_new');
+    }
+
+    private function unusedContractAppointments(User $owner): Builder
+    {
+        return DB::table('viewing_appointments as va')
+            ->whereIn('va.status', ['pending', 'confirmed'])
+            ->whereNotExists(function (Builder $query) use ($owner) {
+                $query->selectRaw('1')->from('contracts as c')
+                    ->where('c.owner_id', $owner->id)
+                    ->where(function (Builder $query) {
+                        $query->whereColumn('c.viewing_appointment_id', 'va.id')
+                            ->orWhere(function (Builder $query) {
+                                // Hợp đồng cũ có thể chưa lưu ID lịch hẹn.
+                                $query->whereNull('c.viewing_appointment_id')
+                                    ->whereColumn('c.room_id', 'va.room_id')
+                                    ->whereColumn('c.tenant_id', 'va.tenant_id')
+                                    ->whereColumn('c.created_at', '>=', 'va.created_at');
+                            });
+                    });
+            });
     }
 
     public function show(Request $request, Contract $contract)
@@ -226,6 +269,12 @@ class OwnerContractController extends Controller{
         $owner = $this->actingOwner($request);
         $tenantMode = $request->input('tenant_mode', 'existing');
 
+        if ($tenantMode === 'walkin' && $request->filled('viewing_appointment_id')) {
+            throw ValidationException::withMessages([
+                'tenant_mode' => 'Hợp đồng tạo từ yêu cầu thuê chỉ dùng chế độ khách đã đặt lịch hẹn.',
+            ]);
+        }
+
         if ($request->filled('walkin_phone')) {
             $cleanPhone = preg_replace('/[^\d]/', '', (string) $request->input('walkin_phone'));
             $request->merge(['walkin_phone' => $cleanPhone]);
@@ -234,10 +283,9 @@ class OwnerContractController extends Controller{
         $rules = [
             'tenant_mode' => ['nullable', 'in:existing,walkin'],
             'room_id' => ['required', 'integer', 'exists:rooms,id'],
+            'viewing_appointment_id' => ['nullable', 'integer', 'min:1'],
             'start_date' => ['required', 'date', 'after_or_equal:today'],
             'end_date' => ['required', 'date', 'after:start_date'],
-            'rent' => ['required', 'numeric', 'min:0'],
-            'deposit' => ['required', 'numeric', 'min:0'],
             'payment_cycle' => ['nullable', 'in:monthly,quarterly'],
             'terms' => ['nullable', 'string'],
             'status' => ['nullable', 'in:draft,active'],
@@ -265,12 +313,6 @@ class OwnerContractController extends Controller{
             'end_date.required' => 'Vui lòng chọn ngày kết thúc hợp đồng.',
             'end_date.date' => 'Ngày kết thúc hợp đồng không hợp lệ.',
             'end_date.after' => 'Ngày kết thúc hợp đồng phải sau ngày bắt đầu.',
-            'rent.required' => 'Vui lòng nhập số tiền thuê hàng tháng.',
-            'rent.numeric' => 'Tiền thuê phòng phải là một số hợp lệ.',
-            'rent.min' => 'Tiền thuê phòng không được nhỏ hơn 0 đ.',
-            'deposit.required' => 'Vui lòng nhập số tiền đặt cọc phòng.',
-            'deposit.numeric' => 'Tiền đặt cọc phòng phải là một số hợp lệ.',
-            'deposit.min' => 'Tiền đặt cọc phòng không được nhỏ hơn 0 đ.',
             'walkin_name.required' => 'Vui lòng nhập họ và tên khách thuê.',
             'walkin_name.min' => 'Họ và tên khách thuê phải có ít nhất 2 ký tự.',
             'walkin_name.max' => 'Họ và tên khách thuê không được vượt quá 100 ký tự.',
@@ -309,6 +351,20 @@ class OwnerContractController extends Controller{
             return back()->withErrors(['room_id' => 'Nhà trọ đang tạm ngưng, không thể lập hợp đồng mới.'])->withInput();
         }
 
+        $appointment = null;
+        if (isset($data['viewing_appointment_id'])) {
+            $appointment = $this->unusedContractAppointments($owner)
+                ->where('va.id', $data['viewing_appointment_id'])
+                ->where('va.room_id', $room->id)
+                ->first(['va.id', 'va.tenant_id']);
+
+            if (! $appointment) {
+                throw ValidationException::withMessages([
+                    'room_id' => 'Phòng phải đúng với yêu cầu thuê đã chọn và yêu cầu phải còn dùng được.',
+                ]);
+            }
+        }
+
         if (Contract::query()->where('room_id', $room->id)->where('status', 'active')->exists()) {
             $message = 'Phòng này hiện đã có hợp đồng đang hoạt động.';
             if ($request->expectsJson()) {
@@ -317,6 +373,22 @@ class OwnerContractController extends Controller{
 
             return back()->withErrors(['room_id' => $message])->withInput();
         }
+
+        $lastTermination = $this->roomTerminations($owner)->where('c.room_id', $room->id)->first();
+        $handoverReadings = isset($lastTermination->electricity_new, $lastTermination->water_new)
+            ? [
+                'initial_electricity_reading' => $lastTermination->electricity_new,
+                'initial_water_reading' => $lastTermination->water_new,
+            ]
+            : $request->validate([
+                'initial_electricity_reading' => ['required', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
+                'initial_water_reading' => ['required', 'numeric', 'min:0', 'max:99999999.99', 'decimal:0,2'],
+            ], [
+                'initial_electricity_reading.required' => 'Vui lòng nhập chỉ số điện lúc bàn giao.',
+                'initial_water_reading.required' => 'Vui lòng nhập chỉ số nước lúc bàn giao.',
+                'initial_electricity_reading.*' => 'Chỉ số điện bàn giao phải từ 0 đến 99.999.999,99 và có tối đa 2 chữ số thập phân.',
+                'initial_water_reading.*' => 'Chỉ số nước bàn giao phải từ 0 đến 99.999.999,99 và có tối đa 2 chữ số thập phân.',
+            ]);
 
         $isNewAccount = false;
         $defaultPassword = '';
@@ -397,11 +469,21 @@ class OwnerContractController extends Controller{
             'walkin_identity_card',
             'service_ids',
             'service_quantities',
+            'viewing_appointment_id',
         ]);
 
-        $contract = DB::transaction(function () use ($contractData, $data, $owner, $room, $services, $status) {
+        $contract = DB::transaction(function () use ($contractData, $handoverReadings, $data, $owner, $room, $services, $status, $appointment) {
+            $room = Room::query()->lockForUpdate()->findOrFail($room->id);
+            if ($appointment && ($room->status !== 'available' || $room->contracts()->whereIn('status', ['draft', 'active'])->exists())) {
+                throw ValidationException::withMessages(['room_id' => 'Phòng của yêu cầu thuê đã chọn hiện không còn trống.']);
+            }
+
             $contract = Contract::query()->create([
                 ...$contractData,
+                ...$handoverReadings,
+                'rent' => $room->price,
+                'deposit' => $room->deposit,
+                'viewing_appointment_id' => $appointment && (int) $appointment->tenant_id === (int) $data['tenant_id'] ? $appointment->id : null,
                 'contract_code' => $this->contractCode(),
                 'owner_id' => $owner->id,
                 'payment_cycle' => $data['payment_cycle'] ?? 'monthly',

@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
 use App\Models\Notification;
-use App\Models\ViewingAppointment;
 use App\Models\Room;
+use App\Models\User;
+use App\Models\ViewingAppointment;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class AppointmentController extends Controller
 {
@@ -132,24 +135,66 @@ class AppointmentController extends Controller
                 ->withErrors(['room_id' => 'Phòng hiện không còn được đăng cho thuê.']);
         }
 
-        $appointment = ViewingAppointment::create([
-            'room_id' => $room->id,
-            'tenant_id' => Auth::id(),
-            'appointment_date' => $validated['appointment_date'],
-            'appointment_time' => $validated['appointment_time'],
-            'phone' => $validated['phone'],
-            'message' => $validated['message'] ?? null,
-            'status' => 'pending',
-        ]);
+        $startsAt = Carbon::parse($validated['appointment_date'])->setTimeFromTimeString($validated['appointment_time']);
+        $tenant = $request->user();
 
-        $formattedDate = \Carbon\Carbon::parse($appointment->appointment_date)->format('d/m/Y');
+        return DB::transaction(function () use ($tenant, $room, $startsAt, $validated) {
+            // Khóa theo tài khoản để các lượt gửi đồng thời dùng chung giới hạn đặt lịch.
+            User::query()->lockForUpdate()->findOrFail($tenant->id);
+            $now = now();
+
+            if ($startsAt->lte($now)) {
+                return back()->withInput()
+                    ->withErrors(['appointment_time' => 'Vui lòng chọn giờ hẹn trong tương lai.']);
+            }
+
+            $hasUpcomingAppointment = $tenant->viewingAppointments()
+                ->where('room_id', $room->id)
+                ->whereIn('status', ['pending', 'confirmed', 'rescheduled'])
+                ->where(function ($query) use ($now) {
+                    $query->whereDate('appointment_date', '>', $now->toDateString())
+                        ->orWhere(function ($query) use ($now) {
+                            $query->whereDate('appointment_date', $now->toDateString())
+                                ->whereTime('appointment_time', '>', $now->toTimeString());
+                        });
+                })
+                ->exists();
+
+            if ($hasUpcomingAppointment) {
+                return redirect()->route('appointments.index')
+                    ->with('error', 'Bạn đã có lịch xem phòng này. Vui lòng theo dõi lịch hẹn hiện tại.');
+            }
+
+            if ($tenant->viewingAppointments()->where('created_at', '>', $now->copy()->subMinutes(10))->count() >= 5) {
+                return back()->withInput()
+                    ->withErrors(['room_id' => 'Bạn đã gửi 5 lịch hẹn trong 10 phút. Vui lòng thử lại sau.']);
+            }
+
+            $appointment = $tenant->viewingAppointments()->create([
+                'room_id' => $room->id,
+                'appointment_date' => $startsAt->toDateString(),
+                'appointment_time' => $startsAt->toTimeString(),
+                'phone' => $validated['phone'],
+                'message' => $validated['message'] ?? null,
+                'status' => 'pending',
+            ]);
+
+            $this->notifyAppointmentCreated($appointment, $room, $tenant);
+
+            return redirect()->route('appointments.index')
+                ->with('success', 'Đặt lịch xem phòng thành công. Vui lòng chờ chủ trọ xác nhận.');
+        }, 3);
+    }
+
+    private function notifyAppointmentCreated(ViewingAppointment $appointment, Room $room, User $tenant): void
+    {
+        $formattedDate = $appointment->appointment_date->format('d/m/Y');
         $timeStr = substr((string) $appointment->appointment_time, 0, 5);
         $roomName = $room->name ?? 'phòng trọ';
-        $user = Auth::user();
 
         // 1. Gửi thông báo cho người thuê xác nhận đã gửi lịch hẹn thành công
         Notification::notify(
-            $user->id,
+            $tenant->id,
             'Đặt lịch xem phòng thành công',
             "Bạn đã gửi yêu cầu hẹn xem phòng \"{$roomName}\" vào lúc {$timeStr} ngày {$formattedDate}. Vui lòng chờ chủ trọ xác nhận.",
             'appointment',
@@ -163,15 +208,12 @@ class AppointmentController extends Controller
             Notification::notify(
                 $owner->id,
                 'Có yêu cầu đặt lịch xem phòng mới',
-                "Khách thuê {$user->name} đã đặt lịch xem phòng \"{$roomName}\" vào lúc {$timeStr} ngày {$formattedDate}. Vui lòng kiểm tra và xác nhận.",
+                "Khách thuê {$tenant->name} đã đặt lịch xem phòng \"{$roomName}\" vào lúc {$timeStr} ngày {$formattedDate}. Vui lòng kiểm tra và xác nhận.",
                 'appointment',
                 'appointment',
                 $appointment->id
             );
         }
-
-        return redirect()->route('appointments.index')
-            ->with('success', 'Đặt lịch xem phòng thành công. Vui lòng chờ chủ trọ xác nhận.');
     }
 
     // Hủy hoặc từ chối lịch xem phòng của chính người thuê

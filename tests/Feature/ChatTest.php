@@ -57,8 +57,11 @@ class ChatTest extends TestCase
         $this->actingAs($stranger)->get(route('chat.show', $conversation))->assertNotFound();
         $this->postJson(route('chat.send', $conversation), ['body' => 'Xem trộm'])->assertNotFound();
         $this->post(route('chat.read', $conversation))->assertNotFound();
-        $this->actingAs($owner)->get(route('chat.index'))->assertOk()->assertSee('A1');
-        $this->get(route('chat.show', $conversation))->assertOk()->assertSee('Phòng còn không?');
+        $this->actingAs($owner)->get(route('chat.index'))
+            ->assertOk()->assertSee('A1')->assertSee('Phòng còn không?')->assertSee('1 tin chưa đọc');
+        $this->get(route('chat.show', $conversation))
+            ->assertOk()->assertSee('Phòng còn không?')->assertSee('aria-current="page"', false)
+            ->assertDontSee('Gửi tin nhắn đầu tiên');
         $this->assertNotNull($conversation->messages()->first()->read_at);
         $this->postJson(route('chat.send', $conversation), ['body' => 'Còn nhé'])->assertCreated();
         $this->assertDatabaseCount('chat_messages', 2);

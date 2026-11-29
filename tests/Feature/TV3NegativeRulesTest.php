@@ -6,12 +6,65 @@ use App\Models\Contract;
 use App\Models\Property;
 use App\Models\Room;
 use App\Models\User;
+use App\Models\ViewingAppointment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class TV3NegativeRulesTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_contract_creation_only_lists_unused_appointments_for_vacant_rooms(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner', 'status' => 'active']);
+        $tenant = User::factory()->create(['role' => 'tenant', 'status' => 'active']);
+        $property = Property::create([
+            'owner_id' => $owner->id, 'name' => 'Nhà A', 'type' => 'rooming_house',
+            'address' => 'Đường A', 'district' => 'Quận 1', 'ward' => 'Phường 1', 'status' => 'active',
+        ]);
+        $book = fn (Room $room, string $message) => ViewingAppointment::create([
+            'room_id' => $room->id, 'tenant_id' => $tenant->id,
+            'appointment_date' => now()->addDay()->toDateString(), 'appointment_time' => '09:00:00',
+            'phone' => '0901234567', 'status' => 'confirmed', 'message' => $message,
+        ]);
+
+        foreach ([
+            ['Phòng đã cho thuê', 'rented', null],
+            ['Phòng có hợp đồng nháp', 'available', 'draft'],
+            ['Phòng có hợp đồng hiệu lực', 'available', 'active'],
+            ['Phòng đã trả có liên kết lịch hẹn', 'available', 'terminated'],
+            ['Phòng đã trả có hợp đồng cũ', 'available', 'terminated'],
+        ] as $index => [$roomName, $roomStatus, $contractStatus]) {
+            $room = Room::create([
+                'property_id' => $property->id, 'name' => $roomName, 'status' => $roomStatus,
+                'area' => 25, 'price' => 3000000, 'deposit' => 3000000, 'max_people' => 2,
+            ]);
+            $appointment = $book($room, 'Lịch cũ của '.$roomName);
+            $appointment->forceFill(['created_at' => now()->subDays(3)])->save();
+
+            if ($contractStatus) {
+                Contract::create([
+                    'contract_code' => 'HD-REQUEST-'.$index, 'room_id' => $room->id,
+                    'owner_id' => $owner->id, 'tenant_id' => $tenant->id,
+                    'viewing_appointment_id' => $index === 3 ? $appointment->id : null,
+                    'start_date' => now()->subDays(2)->toDateString(), 'end_date' => now()->addMonth()->toDateString(),
+                    'rent' => 3000000, 'deposit' => 3000000, 'status' => $contractStatus,
+                    'created_at' => now()->subDays(2),
+                ]);
+            }
+        }
+
+        $newAppointment = $book($room, 'Yêu cầu mới sau khi phòng trống');
+
+        $this->actingAs($owner)->get(route('owner.contracts.create'))
+            ->assertOk()
+            ->assertViewHas('requests', fn ($requests) => $requests->pluck('id')->all() === [$newAppointment->id])
+            ->assertSee('Yêu cầu mới sau khi phòng trống')
+            ->assertDontSee('Lịch cũ của')
+            ->assertDontSee('Phòng đã cho thuê')
+            ->assertDontSee('Phòng có hợp đồng nháp')
+            ->assertDontSee('Phòng có hợp đồng hiệu lực');
+    }
 
     public function test_tv3_negative_business_rules(): void
     {
@@ -42,17 +95,16 @@ class TV3NegativeRulesTest extends TestCase
             'room_id' => $room->id, 'tenant_id' => $tenant->id,
             'start_date' => '2026-01-01', 'end_date' => '2026-12-31',
             'rent' => 3000000, 'deposit' => 3000000, 'status' => 'active',
-        ])->assertCreated()->json('data');
-        Contract::query()->findOrFail($contract['id'])->update([
             'initial_electricity_reading' => 100,
             'initial_water_reading' => 10,
-        ]);
+        ])->assertCreated()->json('data');
 
         // Phòng đã có HĐ active -> tạo nữa phải 422
         $this->postJson('/owner/contracts', [
             'room_id' => $room->id, 'tenant_id' => $tenant->id,
             'start_date' => '2026-03-01', 'end_date' => '2026-12-31',
             'rent' => 3000000, 'deposit' => 3000000,
+            'initial_electricity_reading' => 100, 'initial_water_reading' => 10,
         ])->assertStatus(422);
 
         // max_people = 2 -> chỉ thêm được 1 người ở cùng
@@ -86,6 +138,7 @@ class TV3NegativeRulesTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('phone');
 
         // Chỉ số mới < cũ -> 422
+        $this->travelTo(\Carbon\Carbon::parse('2026-02-01 09:00:00'));
         $this->postJson('/owner/utilities', [
             'room_id' => $room->id, 'month' => '2026-02-01', 'reading_date' => '2026-02-01',
             'electricity_old' => 100, 'electricity_new' => 50,
@@ -137,6 +190,7 @@ class TV3NegativeRulesTest extends TestCase
             'end_date' => '2027-11-26',
             'rent' => 3000000,
             'deposit' => 3000000,
+            'initial_electricity_reading' => 0, 'initial_water_reading' => 0,
             'status' => 'active',
         ])->assertUnprocessable()->assertJsonValidationErrors('start_date');
     }
@@ -244,8 +298,11 @@ class TV3NegativeRulesTest extends TestCase
             'property_id' => $property->id, 'name' => 'Phong 101',
             'area' => 25, 'price' => 3000000, 'deposit' => 3000000, 'max_people' => 3,
         ]);
-        // Yêu cầu thuê do người thuê gửi tới.
-        \Illuminate\Support\Facades\DB::table('viewing_appointments')->insert([
+        $otherRoom = Room::create([
+            'property_id' => $property->id, 'name' => 'Phòng 102',
+            'area' => 25, 'price' => 3000000, 'deposit' => 3000000, 'max_people' => 3,
+        ]);
+        $appointment = ViewingAppointment::create([
             'room_id' => $room->id, 'tenant_id' => $tenant->id,
             'appointment_date' => '2026-09-20', 'appointment_time' => '09:00:00',
             'phone' => '0900000000', 'message' => 'Muon thue', 'status' => 'pending',
@@ -259,16 +316,59 @@ class TV3NegativeRulesTest extends TestCase
             ->assertSuccessful()
             ->assertSee('data-price=', false)
             ->assertSee('Muon thue')
+            ->assertSee('viewing_appointment_id='.$appointment->id, false)
+            ->assertDontSee('id="lockedRoomHelp"', false)
+            ->assertSee('id="modeWalkin"', false)
             ->assertSee('Tổng quan');
 
-        // Submit form web tạo HĐ -> redirect về danh sách.
-        $this->post('/owner/contracts', [
+        $createUrl = route('owner.contracts.create', [
+            'viewing_appointment_id' => $appointment->id,
+            'room_id' => $otherRoom->id,
+        ]);
+        $this->get($createUrl)
+            ->assertOk()
+            ->assertViewHas('selectedRoomId', $room->id)
+            ->assertSee('disabled aria-describedby="lockedRoomHelp"', false)
+            ->assertSee('type="hidden" name="room_id" value="'.$room->id.'"', false)
+            ->assertSee('id="rentInput" value="3000000.00" class="form-control bg-light" readonly', false)
+            ->assertSee('id="depositInput" value="3000000.00" class="form-control bg-light" readonly', false)
+            ->assertSee('name="initial_electricity_reading"', false)
+            ->assertSee('name="initial_water_reading"', false)
+            ->assertDontSee('id="modeWalkin"', false)
+            ->assertDontSee('id="walkinTenantSection"', false);
+
+        $contractData = [
             'room_id' => $room->id, 'tenant_id' => $tenant->id,
+            'viewing_appointment_id' => $appointment->id,
             'start_date' => '2026-01-01', 'end_date' => '2026-12-31',
-            'rent' => 3000000, 'deposit' => 3000000, 'status' => 'active',
-        ])->assertRedirect(route('owner.contracts.index'));
+            'rent' => 1000000, 'deposit' => 0, 'status' => 'active',
+            'initial_electricity_reading' => 100.25, 'initial_water_reading' => 20.5,
+        ];
+        $this->post(route('owner.contracts.store'), [
+            ...$contractData, 'room_id' => $otherRoom->id,
+        ], ['referer' => $createUrl])->assertRedirect($createUrl)->assertSessionHasErrors('room_id');
+        $this->assertDatabaseCount('contracts', 0);
+        $this->get($createUrl)->assertOk()->assertViewHas('selectedRoomId', $room->id);
+
+        $this->post(route('owner.contracts.store'), [
+            ...$contractData,
+            'tenant_mode' => 'walkin',
+            'walkin_name' => 'Khách thuê trực tiếp',
+            'walkin_phone' => '0901234567',
+            'walkin_email' => 'walkin@example.com',
+        ], ['referer' => $createUrl])->assertRedirect($createUrl)->assertSessionHasErrors('tenant_mode');
+        $this->assertDatabaseCount('contracts', 0);
+        $this->assertDatabaseMissing('users', ['email' => 'walkin@example.com']);
+        $this->get($createUrl)->assertOk()
+            ->assertSee('id="modeExisting" class="form-check-input" checked', false)
+            ->assertDontSee('id="modeWalkin"', false);
+
+        $this->post(route('owner.contracts.store'), $contractData)->assertRedirect(route('owner.contracts.index'));
         $contract = \App\Models\Contract::query()->where('room_id', $room->id)->first();
         $this->assertNotNull($contract);
+        $this->assertEquals($appointment->id, $contract->viewing_appointment_id);
+        $this->assertSame($room->price, $contract->rent);
+        $this->assertSame($room->deposit, $contract->deposit);
 
         // Trang chi tiết có form thêm người ở cùng.
         $this->get("/owner/contracts/{$contract->id}")->assertSuccessful()->assertSee('Người ở cùng');

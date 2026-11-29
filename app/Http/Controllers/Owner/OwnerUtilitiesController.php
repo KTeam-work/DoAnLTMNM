@@ -211,10 +211,9 @@ class OwnerUtilitiesController extends Controller
         }
 
         $selectedPropertyId = $request->input('property_id');
-        $prefillMonth = $request->input('month', $reading ? Carbon::parse($reading->month)->format('Y-m') : now('Asia/Ho_Chi_Minh')->format('Y-m'));
         $today = now('Asia/Ho_Chi_Minh')->toDateString();
-        $prefillDate = old('reading_date', $request->input('reading_date', $prefillMonth === substr($today, 0, 7) ? $today : $prefillMonth . '-01'));
-        $prefillMonth = Carbon::parse($prefillDate)->format('Y-m');
+        $prefillMonth = $request->input('month', $reading?->month->format('Y-m') ?? substr($today, 0, 7));
+        $prefillDate = old('reading_date', $request->input('reading_date'));
 
         $properties = $owner
             ? \App\Models\Property::query()->where('owner_id', $owner->id)->orderBy('name')->get()
@@ -229,7 +228,7 @@ class OwnerUtilitiesController extends Controller
                 ->with([
                     'property:id,name,owner_id',
                     'contracts' => fn ($query) => $query->where('status', 'active')->orderByDesc('start_date')->orderByDesc('id')->with('tenant:id,name'),
-                    'utilityReadings' => fn ($query) => $query->orderByDesc('month'),
+                    'utilityReadings' => fn ($query) => $query->select('id', 'room_id', 'contract_id', 'month')->orderByDesc('month'),
                 ])
                 ->orderBy('name')
                 ->get()
@@ -240,34 +239,38 @@ class OwnerUtilitiesController extends Controller
             $rooms->push($reading->room);
         }
 
-        $prefillRoomId = $request->input('room_id', $reading?->room_id ?? $rooms->first()?->id);
+        $prefillRoomId = old('room_id', $request->input('room_id', $reading?->room_id ?? $rooms->first()?->id));
 
-        $suggestedDates = [];
+        $scheduledDates = [];
         foreach ($rooms as $room) {
             $contract = $room->contracts->first();
-            if (! $contract) continue;
-            $start = Carbon::parse($contract->start_date)->startOfDay();
+            if (! $contract) {
+                continue;
+            }
+
+            $contractStart = $contract->start_date->copy()->startOfDay();
+            $startMonth = $contractStart->copy()->startOfMonth();
             $latest = $room->utilityReadings->first(fn ($item) =>
                 $item->contract_id == $contract->id ||
-                ($item->contract_id === null && Carbon::parse($item->month)->greaterThanOrEqualTo($start->copy()->startOfMonth()))
+                ($item->contract_id === null && $item->month->greaterThanOrEqualTo($startMonth))
             );
-            $month = $latest ? Carbon::parse($latest->month)->startOfMonth()->addMonth() : $start->copy()->startOfMonth()->addMonth();
-            $suggestedDates[$room->id] = $month->day(min($start->day, $month->daysInMonth))->toDateString();
+            $scheduledDates[$room->id] = $this->nextReadingDueDate($contractStart, $latest)->toDateString();
         }
-        if (! $reading && ! old('reading_date') && ! $request->filled('reading_date') && ! $request->filled('month') && isset($suggestedDates[$prefillRoomId])) {
-            $prefillDate = $suggestedDates[$prefillRoomId];
-            $prefillMonth = substr($prefillDate, 0, 7);
+
+        $scheduledDate = $scheduledDates[$prefillRoomId] ?? null;
+        if ($prefillDate === null && $scheduledDate && $scheduledDate >= $today) {
+            $prefillDate = $scheduledDate;
         }
 
         $initialPrevious = null;
         if (! $reading && $prefillRoomId && $owner) {
             $room = $rooms->firstWhere('id', (int) $prefillRoomId);
             if ($room) {
-                $initialPrevious = $this->getPreviousReadingInfo($room, $prefillDate, old('previous_reading_date'));
+                $initialPrevious = $this->getPreviousReadingInfo($room, $prefillDate ?: $today, old('previous_reading_date'));
             }
         }
 
-        return view('owner.utilities.create', compact('rooms', 'properties', 'reading', 'prefillRoomId', 'prefillMonth', 'prefillDate', 'selectedPropertyId', 'initialPrevious', 'suggestedDates'));
+        return view('owner.utilities.create', compact('rooms', 'properties', 'reading', 'prefillRoomId', 'prefillMonth', 'prefillDate', 'today', 'selectedPropertyId', 'initialPrevious', 'scheduledDates'));
     }
 
     
@@ -532,8 +535,7 @@ class OwnerUtilitiesController extends Controller
                 $query->where('contract_id', $contract->id)
                     ->orWhere(fn ($legacy) => $legacy->whereNull('contract_id')->whereDate('month', '>=', $start->copy()->startOfMonth()));
             })->orderByDesc('month')->first();
-            $nextMonth = $latest ? Carbon::parse($latest->month)->startOfMonth()->addMonth() : $start->copy()->startOfMonth()->addMonth();
-            $dueDate = $nextMonth->day(min($start->day, $nextMonth->daysInMonth))->startOfDay();
+            $dueDate = $this->nextReadingDueDate($start, $latest);
         }
         $targetMonth = ($dueDate ?? $targetDate)->copy()->startOfMonth()->toDateString();
 
@@ -629,8 +631,10 @@ class OwnerUtilitiesController extends Controller
         if ($contract) {
             $contractStart = Carbon::parse($contract->start_date)->startOfDay();
             $contractEnd = $contract->end_date ? Carbon::parse($contract->end_date)->startOfDay() : null;
-            if ($targetDate->lessThanOrEqualTo($contractStart) || ($contractEnd && $targetDate->greaterThan($contractEnd))) {
-                $meta['cycle_error'] = 'Ngày chốt phải sau ngày bắt đầu và trong thời hạn hợp đồng.';
+            if ($targetDate->lessThanOrEqualTo($contractStart)) {
+                $meta['cycle_error'] = 'Ngày đọc công tơ phải sau ngày bắt đầu hợp đồng (' . $contractStart->format('d/m/Y') . ').';
+            } elseif ($contractEnd && $targetDate->greaterThan($contractEnd)) {
+                $meta['cycle_error'] = 'Ngày đọc công tơ không được sau ngày kết thúc hợp đồng (' . $contractEnd->format('d/m/Y') . ').';
             }
             $readingQuery = $room->utilityReadings()->where(function ($query) use ($contract, $contractStart) {
                 $query->where('contract_id', $contract->id)
@@ -658,11 +662,22 @@ class OwnerUtilitiesController extends Controller
                     }
                 }
             }
-            if ($periodStart->greaterThanOrEqualTo($targetDate)) {
+            if (empty($meta['cycle_error']) && $periodStart->greaterThanOrEqualTo($targetDate)) {
                 $meta['cycle_error'] = 'Ngày chốt mới phải sau ngày chốt kỳ trước.';
             }
-            if ($dueDate && ($targetDate->lessThan($dueDate->copy()->subDays(3)) || $targetDate->greaterThan($dueDate))) {
-                $meta['cycle_error'] = 'Ngày chốt chỉ số phải từ ' . $dueDate->copy()->subDays(3)->format('d/m/Y') . ' đến ' . $dueDate->format('d/m/Y') . '.';
+            if (empty($meta['cycle_error']) && $dueDate) {
+                $earliestDate = $dueDate->copy()->subDays(3);
+                $followingMonth = $dueDate->copy()->startOfMonth()->addMonth();
+                $followingDueDate = $followingMonth->day(min($contractStart->day, $followingMonth->daysInMonth));
+
+                if ($targetDate->toDateString() > now('Asia/Ho_Chi_Minh')->toDateString()) {
+                    $meta['cycle_error'] = 'Ngày đọc công tơ không được sau ngày hôm nay.';
+                } elseif ($targetDate->lessThan($earliestDate)) {
+                    $meta['cycle_error'] = 'Ngày đọc công tơ không được trước ' . $earliestDate->format('d/m/Y') . '.';
+                } elseif ($targetDate->greaterThanOrEqualTo($followingDueDate)) {
+                    $meta['cycle_error'] = 'Kỳ tháng ' . $dueDate->format('m/Y') . ' vẫn thiếu chỉ số và đã đến ngày chốt kỳ sau ('
+                        . $followingDueDate->format('d/m/Y') . '). Hãy kiểm tra và nhập bù theo ngày đọc thực tế của kỳ còn thiếu.';
+                }
             }
             $meta['period_start'] = empty($meta['cycle_error']) ? $periodStart->toDateString() : null;
         }
@@ -719,6 +734,13 @@ class OwnerUtilitiesController extends Controller
         ]);
     }
 
+
+    private function nextReadingDueDate(Carbon $contractStart, ?UtilityReading $latest): Carbon
+    {
+        $nextMonth = ($latest?->month ?? $contractStart)->copy()->startOfMonth()->addMonth();
+
+        return $nextMonth->day(min($contractStart->day, $nextMonth->daysInMonth));
+    }
 
     private function assertNewReadingsAreValid(array $data): void
     {

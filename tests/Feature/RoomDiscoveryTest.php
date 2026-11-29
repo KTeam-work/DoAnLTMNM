@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Amenity;
 use App\Models\Property;
 use App\Models\RentalPost;
 use App\Models\RentalPostImage;
@@ -52,11 +53,15 @@ class RoomDiscoveryTest extends TestCase
         $property = Property::create(['owner_id' => $owner->id, 'name' => 'Nhà A', 'type' => 'rooming_house', 'address' => 'Đường A', 'ward' => 'P1', 'district' => 'Q1', 'status' => 'active']);
         $one = $this->room($property, 'Phòng Một'); $two = $this->room($property, 'Phòng Hai'); $three = $this->room($property, 'Phòng Ba'); $four = $this->room($property, 'Phòng Bốn');
         $hidden = $this->room($property, 'Phòng Ẩn', 'draft');
+        $amenity = Amenity::create(['name' => 'Máy lạnh', 'status' => 'active']);
+        $property->amenities()->attach($amenity, ['status' => 'active']);
+        $one->amenities()->attach($amenity);
         $this->get(route('rooms.index'))->assertOk()->assertSee('Thêm vào so sánh')->assertSee('So sánh phòng');
         $this->post(route('rooms.compare.store', $hidden))->assertNotFound();
         foreach ([$one, $two, $three] as $room) $this->from(route('rooms.index'))->post(route('rooms.compare.store', $room))->assertRedirect();
         $this->from(route('rooms.index'))->post(route('rooms.compare.store', $four))->assertSessionHas('compare_error');
-        $this->get(route('rooms.compare'))->assertOk()->assertSee('Phòng Một')->assertSee('Phòng Hai')->assertSee('Phòng Ba')->assertDontSee('Phòng Bốn')->assertDontSee('Chưa có ảnh');
+        $this->get(route('rooms.compare'))->assertOk()->assertSee('Phòng Một')->assertSee('Phòng Hai')->assertSee('Phòng Ba')->assertDontSee('Phòng Bốn')->assertDontSee('Chưa có ảnh')
+            ->assertSeeInOrder(['<th scope="row">Tiện ích</th>', '<td>Máy lạnh</td>', '<td>Không có</td>', '<td>Không có</td>'], false);
         $two->update(['status' => 'rented']);
         $this->get(route('rooms.compare'))->assertOk()->assertDontSee('Phòng Hai')->assertSessionHas('compare_rooms', [$one->id, $three->id]);
         $this->from(route('rooms.compare'))->delete(route('rooms.compare.destroy', $one))->assertRedirect();
