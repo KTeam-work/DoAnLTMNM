@@ -73,7 +73,7 @@ class TenantDashboardController extends Controller
 
         // Giá thuê tối đa.
         if ($request->filled('max_price')) {
-            $maxPrice = $request->input('max_price');
+            $maxPrice = str_replace('.', '', (string) $request->input('max_price'));
 
             if (is_numeric($maxPrice) && $maxPrice >= 0) {
                 $roomsQuery->where('rooms.price', '<=', $maxPrice);

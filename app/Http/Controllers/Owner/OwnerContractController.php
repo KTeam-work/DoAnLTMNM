@@ -18,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -214,8 +215,8 @@ class OwnerContractController extends Controller{
             'electricity' => (float) ($reading?->electricity_new ?? $contract->initial_electricity_reading),
             'water' => (float) ($reading?->water_new ?? $contract->initial_water_reading),
             'uncertain' => $legacy || ($reading && (! $reading->period_end || ! $reading->reading_date_confirmed)),
-            'electricity_price' => $reading?->electricity_price ?? ($prices['electricity_price'] ?? 3500),
-            'water_price' => $reading?->water_price ?? ($prices['water_price'] ?? 20000),
+            'electricity_price' => round((float) ($reading?->electricity_price ?? ($prices['electricity_price'] ?? 3500))),
+            'water_price' => round((float) ($reading?->water_price ?? ($prices['water_price'] ?? 20000))),
         ];
     }
 
@@ -604,19 +605,46 @@ class OwnerContractController extends Controller{
             'termination_type' => ['nullable', 'in:normal,early'],
             'deduction_amount' => ['nullable', 'numeric', 'min:0'],
             'deduction_reason' => ['nullable', 'string'],
-            'return_date' => ['required', 'date'],
+            'damage_amount' => ['nullable', 'integer', 'min:0', 'max:9999999999999'],
+            'damage_description' => ['nullable', 'string', 'max:500'],
+            'return_date' => ['nullable', 'date'],
             'electricity_new' => ['required', 'numeric', 'min:0'],
             'electricity_price' => ['required', 'numeric', 'min:0'],
             'water_new' => ['required', 'numeric', 'min:0'],
             'water_price' => ['required', 'numeric', 'min:0'],
             'note' => ['nullable', 'string'],
+            'evidence_files' => ['nullable', 'array', 'max:5'],
+            'evidence_files.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
         ], [
             'return_date.required' => 'Vui lòng chọn ngày kết thúc / trả phòng thực tế.',
             'deduction_amount.numeric' => 'Số tiền khấu trừ phải là một số hợp lệ.',
             'deduction_amount.min' => 'Số tiền khấu trừ không được nhỏ hơn 0.',
+            'damage_amount.integer' => 'Tiền bồi thường phải là số nguyên theo đơn vị đồng.',
+            'damage_amount.min' => 'Tiền bồi thường không được nhỏ hơn 0.',
+            'damage_amount.max' => 'Tiền bồi thường vượt quá giới hạn cho phép.',
+            'damage_description.max' => 'Mô tả hư hỏng không được vượt quá 500 ký tự.',
+            'evidence_files.max' => 'Chỉ được tải lên tối đa 5 tệp minh chứng.',
+            'evidence_files.*.file' => 'Tệp minh chứng không hợp lệ.',
+            'evidence_files.*.mimes' => 'Minh chứng chỉ hỗ trợ ảnh JPG, PNG, WEBP hoặc PDF.',
+            'evidence_files.*.max' => 'Mỗi tệp minh chứng không được vượt quá 10MB.',
         ]);
 
-        $termination = DB::transaction(function () use ($contract, $data, $terminationType) {
+        $data['return_date'] = $data['return_date'] ?? now('Asia/Ho_Chi_Minh')->toDateString();
+
+        $damageAmount = (int) ($data['damage_amount'] ?? 0);
+        $damageDescription = trim((string) ($data['damage_description'] ?? ''));
+        if ($damageAmount > 0 && $damageDescription === '') {
+            throw ValidationException::withMessages([
+                'damage_description' => 'Vui lòng mô tả hư hỏng khi có khoản bồi thường.',
+            ]);
+        }
+
+        $uploadedEvidence = $data['evidence_files'] ?? [];
+        unset($data['evidence_files']);
+        $storedEvidence = [];
+
+        try {
+            $termination = DB::transaction(function () use ($contract, $data, $terminationType, $uploadedEvidence, $damageAmount, $damageDescription, &$storedEvidence) {
             $contract = Contract::query()->lockForUpdate()->with('room')->findOrFail($contract->id);
             abort_if($contract->status === 'terminated' || $contract->termination()->exists(), 422, 'Hợp đồng này đã được thanh lý trước đó.');
 
@@ -640,6 +668,17 @@ class OwnerContractController extends Controller{
                 throw ValidationException::withMessages(['electricity_new' => 'Chỉ số điện và nước khi trả phòng không được nhỏ hơn chỉ số cũ.']);
             }
             $utilityTotal = round(($data['electricity_new'] - $baseline['electricity']) * $data['electricity_price'] + ($data['water_new'] - $baseline['water']) * $data['water_price'], 2);
+
+            foreach ($uploadedEvidence as $file) {
+                $path = $file->store('contract-terminations/' . $contract->id, 'local');
+                if ($path === false) {
+                    throw new \RuntimeException('Không thể lưu tệp minh chứng thanh lý.');
+                }
+                $storedEvidence[] = [
+                    'path' => $path,
+                    'name' => $file->getClientOriginalName(),
+                ];
+            }
 
             $deposit = (float) $contract->deposit;
 
@@ -665,6 +704,8 @@ class OwnerContractController extends Controller{
                 'deduction_amount' => $deduction,
                 'deduction_reason' => $deductionReason,
                 'refund_amount' => $refund,
+                'damage_amount' => $damageAmount,
+                'damage_description' => $damageDescription ?: null,
                 'return_date' => $data['return_date'],
                 'note' => $data['note'] ?? null,
                 'utility_reading_id' => $baseline['reading']?->id,
@@ -675,6 +716,7 @@ class OwnerContractController extends Controller{
                 'water_new' => $data['water_new'],
                 'water_price' => $data['water_price'],
                 'utility_total' => $utilityTotal,
+                'evidence_files' => $storedEvidence ?: null,
             ]);
 
             if ($utilityTotal > 0) {
@@ -702,13 +744,53 @@ class OwnerContractController extends Controller{
                 }
             }
 
+            if ($damageAmount > 0) {
+                $issueDate = now('Asia/Ho_Chi_Minh')->startOfDay();
+                $damageInvoice = Invoice::query()->create([
+                    'invoice_code' => 'INV-DAM-' . $termination->id . '-' . strtoupper(Str::random(8)),
+                    'contract_id' => $contract->id,
+                    'billing_month' => $returnDate->copy()->startOfMonth(),
+                    'issue_date' => $issueDate->toDateString(),
+                    'due_date' => $issueDate->copy()->addDays(5)->toDateString(),
+                    'subtotal' => $damageAmount,
+                    'discount' => 0,
+                    'total' => $damageAmount,
+                    'status' => 'unpaid',
+                ]);
+                $damageInvoice->items()->create([
+                    'type' => 'other',
+                    'description' => 'Bồi thường hư hỏng: ' . $damageDescription,
+                    'quantity' => 1,
+                    'unit_price' => $damageAmount,
+                    'amount' => $damageAmount,
+                ]);
+                $termination->update(['damage_invoice_id' => $damageInvoice->id]);
+
+                if ($contract->tenant_id) {
+                    Notification::notify(
+                        $contract->tenant_id,
+                        'Hóa đơn bồi thường hư hỏng',
+                        'Hóa đơn ' . $damageInvoice->invoice_code . ': ' . number_format($damageAmount, 0, ',', '.') . ' đ. Nội dung: ' . $damageDescription . '. Vui lòng thanh toán trước ngày ' . $issueDate->copy()->addDays(5)->format('d/m/Y') . '.',
+                        'invoice',
+                        'invoice',
+                        $damageInvoice->id
+                    );
+                }
+            }
+
             $contract->update(['status' => 'terminated', 'terminated_at' => now()]);
             if ($contract->room) {
                 $contract->room->update(['status' => 'available']);
             }
 
             return $termination;
-        });
+            });
+        } catch (\Throwable $e) {
+            foreach ($storedEvidence as $evidence) {
+                Storage::disk('local')->delete($evidence['path']);
+            }
+            throw $e;
+        }
 
         // Bắn thông báo chuông cho người thuê khi thanh lý / chấm dứt hợp đồng
         if ($contract->tenant_id) {
@@ -735,6 +817,27 @@ class OwnerContractController extends Controller{
         }
 
         return response()->json(['message' => 'Contract terminated and deposit settled.', 'data' => $termination]);
+    }
+
+    public function terminationEvidence(Request $request, Contract $contract, int $index)
+    {
+        $this->ownedContract($request, $contract);
+        $evidenceFiles = $contract->termination?->evidence_files ?? [];
+        abort_unless(isset($evidenceFiles[$index - 1]), 404);
+
+        $evidence = $evidenceFiles[$index - 1];
+        $disk = Storage::disk('local');
+        abort_unless($disk->exists($evidence['path']), 404);
+
+        $extension = strtolower(pathinfo($evidence['path'], PATHINFO_EXTENSION));
+        if ($extension === 'pdf') {
+            return $disk->download($evidence['path'], $evidence['name']);
+        }
+
+        return response()->file($disk->path($evidence['path']), [
+            'Content-Type' => $disk->mimeType($evidence['path']) ?: 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /**

@@ -60,6 +60,8 @@
           ];
           $isOverdue = in_array($invoice->status, ['unpaid', 'pending']) && $invoice->due_date < now()->toDateString();
           $displayStatus = $isOverdue ? 'overdue' : $invoice->status;
+          $pendingPayment = $invoice->payments->firstWhere('status', 'pending');
+          $hasPendingPayment = $invoice->status === 'pending' || $pendingPayment !== null;
         @endphp
         <span class="badge-status {{ $displayStatus }}">
           @if($displayStatus === 'pending')
@@ -75,8 +77,8 @@
 
       <!-- Action Buttons -->
       <div class="d-flex gap-2 align-items-center flex-wrap">
-        @if($invoice->status !== 'paid' && $invoice->status !== 'cancelled')
-          <button type="button" class="btn btn-success fw-bold d-flex align-items-center gap-2 shadow-sm btn-open-confirm-modal" 
+        @if($invoice->status !== 'paid' && $invoice->status !== 'cancelled' && !$hasPendingPayment)
+          <button type="button" class="btn btn-success fw-bold d-flex align-items-center gap-2 shadow-sm btn-open-confirm-modal"
                   style="border-radius: 12px; background: #059669; border: none; font-size: 13.5px; padding: 9px 18px;"
                   data-action="{{ route('owner.invoices.record-cash', $invoice->id) }}"
                   data-method-field=""
@@ -115,10 +117,6 @@
     </div>
   @endif
 
-  @php
-    $pendingPayment = $invoice->payments->firstWhere('status', 'pending');
-  @endphp
-
   @if($pendingPayment)
     <!-- Callout Banner: Khách báo nộp tiền -->
     <div class="p-3 mb-4 rounded-4 d-flex align-items-center justify-content-between flex-wrap gap-3 shadow-sm" 
@@ -134,6 +132,7 @@
             ({{ ['cash' => 'Tiền mặt', 'bank_transfer' => 'Chuyển khoản', 'qr' => 'QR'][$pendingPayment->method] ?? $pendingPayment->method }})
           </div>
           <div class="text-muted small">Mã giao dịch: <strong>{{ $pendingPayment->payment_code }}</strong> · Vui lòng xác nhận sau khi bạn đã kiểm tra và nhận đủ tiền.</div>
+          <div class="text-muted small">Trong lúc chờ xử lý, hạn thanh toán và hóa đơn được khóa để tránh thay đổi giao dịch.</div>
         </div>
       </div>
       <div class="d-flex gap-2">
@@ -198,7 +197,7 @@
         <div class="info-item-box">
           <div class="info-item-label d-flex justify-content-between align-items-center">
             <span>Hạn thanh toán</span>
-            @if($invoice->status !== 'paid' && $invoice->status !== 'cancelled')
+            @if($invoice->status !== 'paid' && $invoice->status !== 'cancelled' && !$hasPendingPayment)
               <a href="#" data-bs-toggle="modal" data-bs-target="#editDueDateModal" class="small text-decoration-none" style="font-size: 11.5px; color: #0284c7; font-weight: 600;">Đổi hạn</a>
             @endif
           </div>
@@ -347,7 +346,7 @@
 </main>
 
 
-@if($invoice->status !== 'paid' && $invoice->status !== 'cancelled')
+@if($invoice->status !== 'paid' && $invoice->status !== 'cancelled' && !$hasPendingPayment)
 <!-- MODAL ĐỔI HẠN THANH TOÁN -->
 <div class="modal fade" id="editDueDateModal" tabindex="-1"
      aria-labelledby="editDueDateModalLabel" aria-hidden="true"

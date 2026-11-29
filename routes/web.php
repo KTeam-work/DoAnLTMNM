@@ -613,6 +613,11 @@ Route::put(
     [OwnerContractController::class, 'terminate']
 )->name('owner.contracts.terminate');
 
+Route::get(
+    '/owner/contracts/{contract}/termination-evidence/{index}',
+    [OwnerContractController::class, 'terminationEvidence']
+)->whereNumber('index')->name('owner.contracts.termination-evidence');
+
 Route::put(
     '/owner/contracts/{contract}/extend',
     [OwnerContractController::class, 'extend']

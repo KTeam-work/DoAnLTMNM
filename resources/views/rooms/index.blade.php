@@ -149,21 +149,21 @@
                                     <input
                                         id="min_price"
                                         name="min_price"
-                                        type="number"
-                                        min="0"
+                                        type="text"
+                                        inputmode="numeric" data-vnd-input
                                         class="room-filter-input"
-                                        value="{{ request('min_price') }}"
-                                        placeholder="Từ: 2000000"
+                                        value="{{ request('min_price') !== null && request('min_price') !== '' ? number_format((float) str_replace('.', '', request('min_price')), 0, ',', '.') : '' }}"
+                                        placeholder="Từ: 2.000.000"
                                     >
                                     <span class="text-muted" style="font-size: 13px;">-</span>
                                     <input
                                         id="max_price"
                                         name="max_price"
-                                        type="number"
-                                        min="0"
+                                        type="text"
+                                        inputmode="numeric" data-vnd-input
                                         class="room-filter-input"
-                                        value="{{ request('max_price') }}"
-                                        placeholder="Đến: 5000000"
+                                        value="{{ request('max_price') !== null && request('max_price') !== '' ? number_format((float) str_replace('.', '', request('max_price')), 0, ',', '.') : '' }}"
+                                        placeholder="Đến: 5.000.000"
                                     >
                                 </div>
                             </div>
@@ -289,6 +289,7 @@
 @endsection
 
 @push('scripts')
+    <script src="{{ asset('js/vnd-input.js') }}" defer></script>
     <script src="{{ asset('js/favorite-toggle.js') }}" defer></script>
     <script src="{{ asset('js/tv2/rooms/index.js') }}" defer></script>
 @endpush

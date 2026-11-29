@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Contract;
 use App\Models\Invoice;
+use App\Models\Payment;
 use App\Models\Property;
 use App\Models\Room;
 use App\Models\User;
@@ -270,6 +271,51 @@ class TV4InvoicePaymentReviewNotificationTest extends TestCase
         $this->get(route('tenant.invoices.show', $invoice->id))
             ->assertOk()->assertSee('Hóa đơn đã được thanh toán thành công')
             ->assertDontSee('Đã gửi báo nộp tiền mặt');
+    }
+
+    public function test_pending_payment_locks_due_date_changes_and_invoice_cancellation(): void
+    {
+        [$owner, , $room] = $this->makeOwner();
+        $tenant = User::factory()->create(['role' => 'tenant', 'status' => 'active']);
+        $contract = $this->makeContract($owner, $tenant, $room);
+        $invoice = Invoice::create([
+            'invoice_code' => 'INV-PENDING-LOCK',
+            'contract_id' => $contract->id,
+            'billing_month' => '2026-09-01',
+            'issue_date' => '2026-09-01',
+            'due_date' => '2026-09-05',
+            'subtotal' => 3000000,
+            'discount' => 0,
+            'total' => 3000000,
+            'status' => 'pending',
+        ]);
+        $payment = Payment::create([
+            'payment_code' => 'PAY-PENDING-LOCK',
+            'invoice_id' => $invoice->id,
+            'payer_id' => $tenant->id,
+            'amount' => 3000000,
+            'method' => 'cash',
+            'status' => 'pending',
+        ]);
+
+        $this->actingAs($owner)
+            ->get(route('owner.invoices.show', $invoice))
+            ->assertOk()
+            ->assertSee('Xác nhận đã nhận tiền')
+            ->assertDontSee('Đổi hạn thanh toán')
+            ->assertDontSee('Hủy hóa đơn')
+            ->assertDontSee('Thu tiền mặt (3,000,000 đ)');
+
+        $this->put(route('owner.invoices.update-due-date', $invoice), ['due_date' => '2026-09-20'])
+            ->assertRedirect()
+            ->assertSessionHas('error');
+        $this->delete(route('owner.invoices.destroy', $invoice))
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertSame('2026-09-05', $invoice->fresh()->due_date->toDateString());
+        $this->assertSame('pending', $invoice->fresh()->status);
+        $this->assertSame('pending', $payment->fresh()->status);
     }
 
     public function test_payment_callback_idempotent(): void

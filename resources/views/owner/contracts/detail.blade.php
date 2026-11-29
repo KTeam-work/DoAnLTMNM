@@ -234,7 +234,7 @@
                     <div class="info-tile">
                         <span class="tile-label">Tiền cọc phòng</span>
                         <div class="tile-value">
-                            {{ number_format((float)$contract->deposit) }} đ
+                            {{ number_format((float)$contract->deposit, 0, ',', '.') }} đ
                         </div>
                         <div class="tile-sub">Bảo lưu đến hết hợp đồng</div>
                     </div>
@@ -285,7 +285,7 @@
                     <div class="info-tile" style="border-left: 3px solid #10b981;">
                         <span class="tile-label">Quyết toán cọc</span>
                         <div class="tile-value text-success">
-                            Hoàn {{ number_format((float)$contract->termination->refund_amount) }} đ
+                            Hoàn {{ number_format((float)$contract->termination->refund_amount, 0, ',', '.') }} đ
                         </div>
                         <div class="tile-sub">Đã quyết toán khi trả phòng</div>
                     </div>
@@ -383,20 +383,29 @@
                         </div>
                         <div class="info-tile bg-white">
                             <span class="tile-label">Tiền cọc ban đầu</span>
-                            <div class="tile-value">{{ number_format((float)$contract->termination->deposit_amount) }} đ</div>
+                            <div class="tile-value">{{ number_format((float)$contract->termination->deposit_amount, 0, ',', '.') }} đ</div>
                         </div>
                         <div class="info-tile bg-white">
                             <span class="tile-label">Tiền khấu trừ</span>
-                            <div class="tile-value text-danger">- {{ number_format((float)$contract->termination->deduction_amount) }} đ</div>
+                            <div class="tile-value text-danger">- {{ number_format((float)$contract->termination->deduction_amount, 0, ',', '.') }} đ</div>
                             @if($contract->termination->deduction_reason)
                                 <div class="tile-sub text-muted">{{ $contract->termination->deduction_reason }}</div>
                             @endif
                         </div>
                         <div class="info-tile bg-white" style="border-left: 3px solid #10b981;">
                             <span class="tile-label">Tiền hoàn lại</span>
-                            <div class="tile-value text-success fw-bold">{{ number_format((float)$contract->termination->refund_amount) }} đ</div>
+                            <div class="tile-value text-success fw-bold">{{ number_format((float)$contract->termination->refund_amount, 0, ',', '.') }} đ</div>
                         </div>
                     </div>
+                    @if((float) $contract->termination->damage_amount > 0)
+                        <div class="mt-3 p-3 rounded-3 bg-white">
+                            <strong>Tiền bồi thường hư hỏng: {{ number_format((float) $contract->termination->damage_amount, 0, ',', '.') }} đ</strong>
+                            <div>{{ $contract->termination->damage_description }}</div>
+                            @if($contract->termination->damage_invoice_id)
+                                <div><a href="{{ route('owner.invoices.show', $contract->termination->damage_invoice_id) }}">Xem hóa đơn bồi thường</a></div>
+                            @endif
+                        </div>
+                    @endif
                     @if($contract->termination->utility_total !== null)
                         <div class="mt-3 p-3 rounded-3 bg-white">
                             <strong>Điện nước khi trả phòng: {{ number_format((float) $contract->termination->utility_total) }} đ</strong>
@@ -407,6 +416,24 @@
                             @else
                                 <small class="text-muted">Không phát sinh hóa đơn điện nước.</small>
                             @endif
+                        </div>
+                    @endif
+                    @if($contract->termination->evidence_files)
+                        <div class="mt-3 p-3 rounded-3 bg-white">
+                            <strong>Minh chứng hư hỏng / chi phí</strong>
+                            <div class="d-flex flex-wrap gap-3 mt-2">
+                                @foreach($contract->termination->evidence_files as $index => $evidence)
+                                @php
+                                    $extension = strtolower(pathinfo($evidence['path'], PATHINFO_EXTENSION));
+                                @endphp
+                                    <a href="{{ route('owner.contracts.termination-evidence', [$contract, $index + 1]) }}" target="_blank" rel="noopener noreferrer" class="d-inline-flex flex-column gap-1 text-decoration-none" style="max-width: 180px;">
+                                        @if($extension !== 'pdf')
+                                            <img src="{{ route('owner.contracts.termination-evidence', [$contract, $index + 1]) }}" alt="Minh chứng {{ $index + 1 }}" style="width: 160px; height: 110px; object-fit: cover; border-radius: 8px; border: 1px solid #e2e8f0;">
+                                        @endif
+                                        <span class="small text-primary">{{ $evidence['name'] }}</span>
+                                    </a>
+                                @endforeach
+                            </div>
                         </div>
                     @endif
                 </div>
@@ -697,14 +724,14 @@
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <form method="POST" action="{{ route('owner.contracts.terminate', $contract) }}">
+            <form method="POST" enctype="multipart/form-data" action="{{ route('owner.contracts.terminate', $contract) }}">
                 @csrf
                 @method('PUT')
                 <div class="modal-body pt-3">
                     <div class="p-3 mb-3 rounded-3" style="background: #f8fafc; border: 1px solid #e2e8f0;">
                         <div class="d-flex justify-content-between mb-1">
                             <span class="text-muted small">Tiền cọc phòng ban đầu:</span>
-                            <strong class="text-dark">{{ number_format((float)$contract->deposit) }} đ</strong>
+                            <strong class="text-dark">{{ number_format((float)$contract->deposit, 0, ',', '.') }} đ</strong>
                         </div>
                         <div class="d-flex justify-content-between">
                             <span class="text-muted small">Người đứng tên hợp đồng:</span>
@@ -749,12 +776,6 @@
                         </div>
                     </div>
 
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-dark">Ngày kết thúc / Trả phòng thực tế <span class="text-danger">*</span></label>
-                        <input type="date" name="return_date" class="form-control" style="background-color: #f8fafc; cursor: not-allowed;" value="{{ now('Asia/Ho_Chi_Minh')->toDateString() }}" readonly required>
-                        <div class="form-text text-muted" style="font-size: 11.5px;">Ngày trả phòng là ngày thanh lý. Có thể thanh lý từ ngày sau ngày tạo hợp đồng và không trước ngày bắt đầu thuê hoặc kỳ ghi điện nước gần nhất.</div>
-                    </div>
-
                     <div class="border rounded-3 p-3 mb-3" style="background:#f8fafc">
                         <div class="fw-bold mb-1">Điện nước khi trả phòng</div>
                         <div class="small text-muted mb-2">Chỉ số cũ: {{ $finalReading['reading'] ? 'kỳ ghi gần nhất' : 'lúc bắt đầu hợp đồng' }}. Nhập số trên đồng hồ lúc trả phòng.</div>
@@ -764,22 +785,45 @@
                         <div class="row g-2">
                             <div class="col-6"><label class="form-label small">Điện cũ (kWh)</label><input id="finalElectricOld" class="form-control" value="{{ $finalReading['electricity'] }}" readonly></div>
                             <div class="col-6"><label class="form-label small">Điện mới (kWh) *</label><input type="number" name="electricity_new" id="finalElectricNew" class="form-control" min="{{ $finalReading['electricity'] }}" step="0.01" required></div>
-                            <div class="col-12"><label class="form-label small">Đơn giá điện (đ/kWh) *</label><input type="number" name="electricity_price" id="finalElectricPrice" class="form-control" min="0" step="0.01" value="{{ $finalReading['electricity_price'] }}" required></div>
+                            <div class="col-12"><label class="form-label small" for="finalElectricPriceDisplay">Đơn giá điện (đ/kWh) *</label><input type="text" id="finalElectricPriceDisplay" class="form-control" inputmode="numeric" value="{{ number_format($finalReading['electricity_price'], 0, ',', '.') }}" required><input type="hidden" name="electricity_price" id="finalElectricPrice" value="{{ $finalReading['electricity_price'] }}"></div>
                             <div class="col-6"><label class="form-label small">Nước cũ (m³)</label><input id="finalWaterOld" class="form-control" value="{{ $finalReading['water'] }}" readonly></div>
                             <div class="col-6"><label class="form-label small">Nước mới (m³) *</label><input type="number" name="water_new" id="finalWaterNew" class="form-control" min="{{ $finalReading['water'] }}" step="0.01" required></div>
-                            <div class="col-12"><label class="form-label small">Đơn giá nước (đ/m³) *</label><input type="number" name="water_price" id="finalWaterPrice" class="form-control" min="0" step="0.01" value="{{ $finalReading['water_price'] }}" required></div>
+                            <div class="col-12"><label class="form-label small" for="finalWaterPriceDisplay">Đơn giá nước (đ/m³) *</label><input type="text" id="finalWaterPriceDisplay" class="form-control" inputmode="numeric" value="{{ number_format($finalReading['water_price'], 0, ',', '.') }}" required><input type="hidden" name="water_price" id="finalWaterPrice" value="{{ $finalReading['water_price'] }}"></div>
                         </div>
                         <div class="fw-bold mt-3">Tiền điện nước: <span id="finalUtilityTotal">Nhập chỉ số mới để tính</span></div>
                         <div class="small text-muted">Nếu có phát sinh, hệ thống tạo hóa đơn riêng và thông báo cho người thuê thanh toán. Không tự trừ vào cọc.</div>
                     </div>
 
                     <div class="mb-3" id="deductionGroup">
-                        <label class="form-label small fw-bold text-dark" id="deductionLabel">Số tiền khấu trừ cọc khác (vi phạm, hỏng đồ đạc)</label>
+                        <label class="form-label small fw-bold text-dark" id="deductionLabel">{{ $isExpiredOrDue ? 'Số tiền khấu trừ từ cọc' : 'Tiền cọc giữ lại theo hợp đồng' }}</label>
                         <div class="input-group">
-                            <input type="number" id="terminateDeduction" name="deduction_amount" class="form-control" min="0" max="{{ (float)$contract->deposit }}" value="0" step="1000">
+                            <input type="text" id="terminateDeductionDisplay" class="form-control" inputmode="numeric" value="{{ number_format((float) old('deduction_amount', $isExpiredOrDue ? 0 : $contract->deposit), 0, ',', '.') }}">
+                            <input type="hidden" id="terminateDeduction" name="deduction_amount" value="{{ old('deduction_amount', $isExpiredOrDue ? 0 : $contract->deposit) }}">
                             <span class="input-group-text">đ</span>
                         </div>
-                        <div class="form-text text-muted" id="deductionHelp" style="font-size: 11.5px;">Tối đa không vượt quá số tiền cọc ({{ number_format((float)$contract->deposit) }} đ).</div>
+                        <div class="form-text text-muted" id="deductionHelp" style="font-size: 11.5px;">{{ $isExpiredOrDue ? 'Tối đa không vượt quá số tiền cọc (' . number_format((float)$contract->deposit, 0, ',', '.') . ' đ).' : 'Chấm dứt trước hạn nên toàn bộ tiền cọc được giữ lại; tiền hư hỏng nhập ở phần bồi thường riêng bên dưới.' }}</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark" for="damageAmountDisplay">Tiền bồi thường hư hỏng thu riêng</label>
+                        <div class="input-group">
+                            <input type="text" id="damageAmountDisplay" class="form-control" inputmode="numeric" value="{{ number_format((float) old('damage_amount', 0), 0, ',', '.') }}">
+                            <input type="hidden" id="damageAmount" name="damage_amount" value="{{ old('damage_amount', 0) }}">
+                            <span class="input-group-text">đ</span>
+                        </div>
+                        <div class="form-text text-muted">Khoản này không trừ vào cọc; hệ thống sẽ lập hóa đơn riêng cho người thuê, kể cả khi tiền bồi thường cao hơn tiền cọc.</div>
+                        @if($errors->has('damage_amount'))
+                            <div class="text-danger small mt-1">{{ $errors->first('damage_amount') }}</div>
+                        @endif
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark" for="damageDescription">Mô tả hư hỏng cần bồi thường</label>
+                        <input type="text" id="damageDescription" name="damage_description" class="form-control" value="{{ old('damage_description') }}" maxlength="500" placeholder="Ví dụ: Vỡ cửa kính, thay mới theo báo giá...">
+                        <div class="form-text text-muted">Bắt buộc nếu nhập tiền bồi thường.</div>
+                        @if($errors->has('damage_description'))
+                            <div class="text-danger small mt-1">{{ $errors->first('damage_description') }}</div>
+                        @endif
                     </div>
 
                     <div class="mb-3">
@@ -792,9 +836,18 @@
                         <textarea name="note" class="form-control" rows="2" placeholder="Ví dụ: Đã nhận lại đủ chìa khóa, hiện trạng phòng sạch sẽ..."></textarea>
                     </div>
 
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-dark" for="terminationEvidence">Ảnh / hóa đơn minh chứng</label>
+                        <input type="file" id="terminationEvidence" name="evidence_files[]" class="form-control" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" multiple>
+                        <div class="form-text">Tải tối đa 5 tệp JPG, PNG, WEBP hoặc PDF; mỗi tệp tối đa 10MB. Nên đính kèm ảnh hư hỏng và hóa đơn/báo giá sửa chữa.</div>
+                        @if($errors->has('evidence_files') || $errors->has('evidence_files.*'))
+                            <div class="text-danger small mt-1">{{ $errors->first('evidence_files') ?: $errors->first('evidence_files.*') }}</div>
+                        @endif
+                    </div>
+
                     <div class="p-3 rounded-3 border d-flex justify-content-between align-items-center" id="refundBox" style="background: #ecfdf5; border-color: #a7f3d0 !important;">
                         <span class="fw-bold" id="refundBoxLabel" style="color: #065f46;">Số tiền cọc thực hoàn cho khách:</span>
-                        <span id="refundPreview" class="fs-5 fw-bold text-success">{{ number_format((float)$contract->deposit) }} đ</span>
+                        <span id="refundPreview" class="fs-5 fw-bold text-success">{{ number_format((float)$contract->deposit, 0, ',', '.') }} đ</span>
                     </div>
                 </div>
                 <div class="modal-footer border-0 pt-0">
@@ -812,6 +865,9 @@
     document.addEventListener('DOMContentLoaded', function () {
         const deposit = {{ (float)$contract->deposit }};
         const deductionInput = document.getElementById('terminateDeduction');
+        const deductionDisplay = document.getElementById('terminateDeductionDisplay');
+        const damageAmountInput = document.getElementById('damageAmount');
+        const damageAmountDisplay = document.getElementById('damageAmountDisplay');
         const refundPreview = document.getElementById('refundPreview');
         const terminateReason = document.getElementById('terminateReason');
         const termTypeNormal = document.getElementById('termTypeNormal');
@@ -820,8 +876,49 @@
         const optEarlyWrap = document.getElementById('optEarlyWrap');
         const refundBox = document.getElementById('refundBox');
         const refundBoxLabel = document.getElementById('refundBoxLabel');
+        const deductionLabel = document.getElementById('deductionLabel');
+        const deductionHelp = document.getElementById('deductionHelp');
+
+        function parseVnd(value) {
+            const digits = String(value || '').replace(/\D/g, '');
+            return digits ? Number(digits) : 0;
+        }
+
+        function formatVnd(value) {
+            return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(value);
+        }
+
+        function bindVndInput(display, hidden, maxValue) {
+            if (!display || !hidden) return;
+
+            display.addEventListener('focus', function () {
+                display.value = hidden.value;
+            });
+            display.addEventListener('input', function () {
+                let amount = parseVnd(display.value);
+                if (Number.isFinite(maxValue) && amount > maxValue) {
+                    amount = maxValue;
+                    display.value = String(amount);
+                }
+                hidden.value = String(amount);
+                updateRefund();
+            });
+            display.addEventListener('blur', function () {
+                display.value = formatVnd(parseVnd(hidden.value));
+            });
+        }
 
         const utilityFields = ['finalElectricOld', 'finalElectricNew', 'finalElectricPrice', 'finalWaterOld', 'finalWaterNew', 'finalWaterPrice'].map(id => document.getElementById(id));
+        ['finalElectricPrice', 'finalWaterPrice'].forEach(id => {
+            const input = document.getElementById(id);
+            const display = document.getElementById(id + 'Display');
+            display?.addEventListener('input', () => {
+                const digits = display.value.replace(/\D/g, '');
+                input.value = digits;
+                display.value = digits ? Number(digits).toLocaleString('vi-VN') : '';
+                updateFinalUtility();
+            });
+        });
         function updateFinalUtility() {
             const [eo, en, ep, wo, wn, wp] = utilityFields;
             const output = document.getElementById('finalUtilityTotal');
@@ -834,9 +931,14 @@
 
         function updateRefund() {
             if (termTypeEarly && termTypeEarly.checked) {
+                if (deductionLabel) deductionLabel.textContent = 'Tiền cọc giữ lại theo hợp đồng';
+                if (deductionHelp) deductionHelp.textContent = 'Chấm dứt trước hạn nên toàn bộ tiền cọc được giữ lại; tiền hư hỏng nhập ở phần bồi thường riêng bên dưới.';
                 if (deductionInput) {
-                    deductionInput.value = deposit;
-                    deductionInput.readOnly = true;
+                    deductionInput.value = String(deposit);
+                }
+                if (deductionDisplay) {
+                    deductionDisplay.value = formatVnd(deposit);
+                    deductionDisplay.readOnly = true;
                 }
                 if (terminateReason && !terminateReason.value) {
                     terminateReason.value = 'Khách đơn phương chấm dứt hợp đồng trước hạn (không hoàn cọc)';
@@ -861,17 +963,22 @@
                     optNormalWrap.style.borderColor = '#e2e8f0';
                 }
             } else {
-                if (deductionInput) {
-                    deductionInput.readOnly = false;
+                if (deductionLabel) deductionLabel.textContent = 'Số tiền khấu trừ từ cọc';
+                if (deductionHelp) deductionHelp.textContent = 'Tối đa không vượt quá số tiền cọc (' + formatVnd(deposit) + ' đ).';
+                if (deductionDisplay) {
+                    deductionDisplay.readOnly = false;
                 }
                 let deduction = parseFloat(deductionInput ? deductionInput.value : 0) || 0;
                 if (deduction > deposit) {
                     deduction = deposit;
-                    if (deductionInput) deductionInput.value = deposit;
+                    if (deductionInput) deductionInput.value = String(deposit);
                 }
                 if (deduction < 0) {
                     deduction = 0;
-                    if (deductionInput) deductionInput.value = 0;
+                    if (deductionInput) deductionInput.value = '0';
+                }
+                if (deductionDisplay) {
+                    deductionDisplay.value = formatVnd(deduction);
                 }
                 const refund = Math.max(0, deposit - deduction);
                 if (refundPreview) {
@@ -898,7 +1005,8 @@
 
         if (termTypeNormal) termTypeNormal.addEventListener('change', updateRefund);
         if (termTypeEarly) termTypeEarly.addEventListener('change', updateRefund);
-        if (deductionInput) deductionInput.addEventListener('input', updateRefund);
+        bindVndInput(deductionDisplay, deductionInput, deposit);
+        bindVndInput(damageAmountDisplay, damageAmountInput, Infinity);
         updateRefund();
 
         // Gia hạn hợp đồng: Quick buttons

@@ -454,7 +454,11 @@
                                             <input type="hidden" name="cancel_reason" id="cancelReason{{ $appointment->id }}">
                                         </form>
                                     </div>
-                                @elseif (in_array($appointment->status, ['pending', 'confirmed']))
+                                @elseif ($appointment->status === 'confirmed')
+                                <span class="cell-sub text-muted">
+                                    —
+                                </span>
+                                @elseif ($appointment->status === 'pending')
                                 <form
                                     action="{{ route('appointments.destroy', $appointment->id) }}"
                                     method="POST"
