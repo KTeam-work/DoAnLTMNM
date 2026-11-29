@@ -30,9 +30,15 @@
       <tr><th scope="row">Diện tích</th>@foreach($rooms as $room)<td>{{ number_format((float) $room->area, 1, ',', '.') }} m²</td>@endforeach</tr>
       <tr><th scope="row">Sức chứa</th>@foreach($rooms as $room)<td>{{ $room->max_people }} người</td>@endforeach</tr>
       <tr><th scope="row">Địa chỉ</th>@foreach($rooms as $room)<td>{{ implode(', ', array_filter([$room->property?->address, $room->property?->ward, $room->property?->district])) ?: 'Chưa cập nhật' }}</td>@endforeach</tr>
-      <tr><th scope="row">Tiện ích</th>@foreach($rooms as $room)<td>@php
-        $amenities = $room->amenities->whereIn('id', $room->property->amenities()->wherePivot('status', 'active')->pluck('amenities.id'))->pluck('name');
-      @endphp{{ $amenities->isNotEmpty() ? $amenities->join(', ') : 'Chưa cập nhật' }}</td>@endforeach</tr>
+      <tr>
+        <th scope="row">Tiện ích</th>
+        @foreach($rooms as $room)
+          @php
+            $amenities = $room->amenities->whereIn('id', $room->property->amenities()->wherePivot('status', 'active')->pluck('amenities.id'))->pluck('name');
+          @endphp
+          <td>{{ $amenities->isEmpty() ? 'Không có' : $amenities->join(', ') }}</td>
+        @endforeach
+      </tr>
       <tr><th scope="row">Xem phòng</th>@foreach($rooms as $room)<td><a href="{{ route('rooms.show', $room) }}" class="compare-primary" data-no-ajax="true">Xem chi tiết</a></td>@endforeach</tr>
     </tbody></table></div>
     @if($rooms->count() < 3)<a class="compare-more" href="{{ route('rooms.index') }}" data-no-ajax="true">+ Thêm phòng khác</a>@endif

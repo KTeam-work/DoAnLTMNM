@@ -111,10 +111,14 @@ class ContractPropertyServicesTest extends TestCase
             'tenant_id' => $tenant->id,
             'start_date' => '2026-11-27',
             'end_date' => '2027-11-27',
-            'rent' => 1000000,
-            'deposit' => 0,
+            'initial_electricity_reading' => 0,
+            'initial_water_reading' => 0,
             'status' => 'active',
         ];
+
+        $this->postJson(route('owner.contracts.store'), [
+            ...$contractData, 'initial_electricity_reading' => null, 'initial_water_reading' => null,
+        ])->assertJsonValidationErrors(['initial_electricity_reading', 'initial_water_reading']);
 
         $this->postJson(route('owner.contracts.store'), [
             ...$contractData,
@@ -124,7 +128,9 @@ class ContractPropertyServicesTest extends TestCase
         $this->postJson(route('owner.contracts.store'), [
             ...$contractData,
             'service_ids' => [$firstService->id],
-        ])->assertCreated();
+        ])->assertCreated()
+            ->assertJsonPath('data.rent', '1000000.00')
+            ->assertJsonPath('data.deposit', '0.00');
 
         $contractId = DB::table('contracts')->where('room_id', $firstRoom->id)->value('id');
         $this->assertSame(

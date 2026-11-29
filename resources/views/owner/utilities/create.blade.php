@@ -62,7 +62,8 @@
     }
     $sourceVal = $reading ? 'Bản ghi hiện tại' : ($initialPrevious['source'] ?? 'Tự động từ hệ thống');
     $alreadyExists = ! $reading && ($initialPrevious['already_exists'] ?? false);
-    $inputsLocked = ! $reading && ($rooms->isEmpty() || $alreadyExists || !empty($initialPrevious['cycle_error']));
+    $hasActualReadingDate = filled($prefillDate) && $prefillDate <= $today;
+    $inputsLocked = !$reading && (!$rooms->contains('id', (int) $prefillRoomId) || !$hasActualReadingDate || $alreadyExists || !empty($initialPrevious['cycle_error']));
     $existingId = $initialPrevious['existing_id'] ?? null;
     $existingMonth = $initialPrevious['existing_month'] ?? null;
 @endphp
@@ -83,7 +84,7 @@
             <a href="{{ route('owner.utilities.index', array_filter(['month' => $prefillMonth])) }}" class="btn-outline-brand">
                 Quay lại
             </a>
-            <button type="button" id="btn-submit-reading" class="btn-brand" {{ !$reading && ($rooms->isEmpty() || $alreadyExists || !empty($initialPrevious['cycle_error'])) ? 'disabled' : '' }} onclick="document.getElementById('readingForm').requestSubmit()">
+            <button type="button" id="btn-submit-reading" class="btn-brand" @disabled($inputsLocked) onclick="document.getElementById('readingForm').requestSubmit()">
                 {{ $reading ? 'Cập nhật' : 'Lưu chỉ số' }}
             </button>
         </div>
@@ -163,7 +164,7 @@
                                                         $activeContract = $room->contracts->first();
                                                         $tenantName = $activeContract?->tenant?->name ?? 'Đang thuê';
                                                     @endphp
-                                                    <option value="{{ $room->id }}" data-property-id="{{ $room->property_id }}" data-suggested-date="{{ $suggestedDates[$room->id] ?? '' }}" {{ (string) old('room_id', $prefillRoomId) === (string) $room->id ? 'selected' : '' }}>
+                                                    <option value="{{ $room->id }}" data-property-id="{{ $room->property_id }}" data-scheduled-date="{{ $scheduledDates[$room->id] ?? '' }}" @selected((string) $prefillRoomId === (string) $room->id)>
                                                         {{ $room->name }} · {{ $room->property->name ?? '' }} (Khách: {{ $tenantName }})
                                                     </option>
                                                 @endforeach
@@ -173,9 +174,9 @@
                                 </select>
                             </div>
                             <div class="form-group">
-                                <label for="input-reading-date">Ngày chốt chỉ số <span>*</span></label>
-                                <input type="date" name="reading_date" id="input-reading-date" class="custom-input" value="{{ $prefillDate }}" required>
-                                <small class="text-muted">Có thể chốt từ 3 ngày trước đến đúng ngày dự kiến theo hợp đồng; hóa đơn thuộc tháng của kỳ dự kiến.</small>
+                                <label for="input-reading-date">Ngày đọc công tơ thực tế <span>*</span></label>
+                                <input type="date" name="reading_date" id="input-reading-date" class="custom-input" value="{{ $prefillDate }}" data-today="{{ $today }}" required>
+                                <small class="text-muted">Chọn đúng ngày đã đọc công tơ nếu đọc sớm hoặc muộn. Được ghi từ 3 ngày trước ngày chốt dự kiến đến trước ngày chốt kỳ sau.</small>
                             </div>
                         </div>
                     @endif
@@ -192,10 +193,19 @@
                         </div>
                     @endif
 
-                    <div id="cycle-period" class="form-text mt-2" {{ empty($initialPrevious['period_start']) && !$reading?->period_start ? 'hidden' : '' }}>
+                    <div id="cycle-billing-context" class="form-text mt-2" @if(empty($initialPrevious['scheduled_date'])) hidden @endif>
+                        @if(!empty($initialPrevious['scheduled_date']))
+                            Hóa đơn tháng {{ \Carbon\Carbon::parse($initialPrevious['billing_month'])->format('m/Y') }} ·
+                            Chốt dự kiến {{ \Carbon\Carbon::parse($initialPrevious['scheduled_date'])->format('d/m/Y') }}
+                            @if($hasActualReadingDate)
+                                · Đọc công tơ ngày {{ \Carbon\Carbon::parse($initialPrevious['period_end'])->format('d/m/Y') }}
+                            @endif
+                        @endif
+                    </div>
+                    <div id="cycle-period" class="form-text mt-2" @if(!$reading?->period_start && (!$hasActualReadingDate || empty($initialPrevious['period_start']))) hidden @endif>
                         @if($reading?->period_start && $reading?->period_end)
                             Kỳ sử dụng: {{ $reading->period_start->format('d/m/Y') }} – {{ $reading->period_end->format('d/m/Y') }}
-                        @elseif(!empty($initialPrevious['period_start']))
+                        @elseif($hasActualReadingDate && !empty($initialPrevious['period_start']))
                             Kỳ sử dụng: {{ \Carbon\Carbon::parse($initialPrevious['period_start'])->format('d/m/Y') }} – {{ \Carbon\Carbon::parse($initialPrevious['period_end'])->format('d/m/Y') }}
                         @endif
                     </div>
@@ -274,7 +284,7 @@
                     <a href="{{ route('owner.utilities.index', array_filter(['month' => $prefillMonth])) }}" class="btn-outline-brand">
                         Quay lại
                     </a>
-                    <button type="submit" id="btn-submit-reading-bottom" class="btn-brand" {{ $inputsLocked ? 'disabled' : '' }}>
+                    <button type="submit" id="btn-submit-reading-bottom" class="btn-brand" @disabled($inputsLocked)>
                         {{ $reading ? 'Cập nhật' : 'Lưu chỉ số' }}
                     </button>
                 </div>
@@ -400,6 +410,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const isEditing = {{ $reading ? 'true' : 'false' }};
     const selectRoom = document.getElementById('select-room');
     const inputDate = document.getElementById('input-reading-date');
+    const today = inputDate?.dataset.today;
     const legacyDate = document.getElementById('previous-reading-date');
     const legacyGroup = document.getElementById('legacy-date-group');
     const inputEOld = document.getElementById('electricity_old');
@@ -411,12 +422,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const duplicateWarning = document.getElementById('duplicate-warning');
     const cyclePeriod = document.getElementById('cycle-period');
+    const cycleBillingContext = document.getElementById('cycle-billing-context');
     const cycleError = document.getElementById('cycle-error');
     const terminationLink = document.getElementById('termination-link');
     const submitReading = document.getElementById('btn-submit-reading');
     const submitReadingBottom = document.getElementById('btn-submit-reading-bottom');
     const scanControls = document.getElementById('scan-controls');
     let readingLocked = {{ $inputsLocked ? 'true' : 'false' }};
+    let readingRoomId = selectRoom?.value;
     let readingVersion = 0;
     let previousRequest = null;
     const duplicateMonthSpan = document.getElementById('duplicate-month');
@@ -503,25 +516,45 @@ document.addEventListener('DOMContentLoaded', function () {
         if (locked) document.getElementById('scan-loading')?.classList.add('d-none');
     }
 
+    document.getElementById('readingForm')?.addEventListener('submit', event => {
+        if (readingLocked) event.preventDefault();
+    });
+
     function fetchPrevious() {
         if (isEditing || !selectRoom || !inputDate) return;
         readingVersion++;
         if (previousRequest) previousRequest.abort();
-        setReadingLocked(true);
         const roomId = selectRoom.value;
+        if (roomId !== readingRoomId) {
+            readingRoomId = roomId;
+            if (inputENew) inputENew.value = '';
+            if (inputWNew) inputWNew.value = '';
+            window.resetScanZone?.();
+            calculate();
+        }
+        setReadingLocked(true);
         const date = inputDate.value;
-        if (!roomId || !date) return;
+        const hasActualReadingDate = Boolean(date && date <= today);
+        if (cycleBillingContext) cycleBillingContext.hidden = true;
+        if (cyclePeriod) cyclePeriod.hidden = true;
+        if (!roomId) return;
 
         previousRequest = new AbortController();
 
-        const params = new URLSearchParams({ room_id: roomId, reading_date: date });
+        const params = new URLSearchParams({ room_id: roomId, reading_date: date || today });
         if (legacyDate && legacyDate.value) params.set('previous_reading_date', legacyDate.value);
         fetch(`{{ route('owner.utilities.previous-reading') }}?${params}`, { signal: previousRequest.signal })
             .then(res => { if (!res.ok) throw new Error('Không tải được kỳ điện nước'); return res.json(); })
             .then(data => {
+                const formatDate = value => value.split('-').reverse().join('/');
+                if (cycleBillingContext && data.billing_month && data.scheduled_date && data.period_end) {
+                    const [year, month] = data.billing_month.split('-');
+                    const schedule = `Hóa đơn tháng ${month}/${year} · Chốt dự kiến ${formatDate(data.scheduled_date)}`;
+                    cycleBillingContext.textContent = hasActualReadingDate ? `${schedule} · Đọc công tơ ngày ${formatDate(data.period_end)}` : schedule;
+                    cycleBillingContext.hidden = false;
+                }
                 if (cyclePeriod) {
-                    cyclePeriod.hidden = !data.period_start || !data.period_end;
-                    const formatDate = value => value.split('-').reverse().join('/');
+                    cyclePeriod.hidden = !hasActualReadingDate || !data.period_start || !data.period_end;
                     if (!cyclePeriod.hidden) cyclePeriod.textContent = `Kỳ sử dụng: ${formatDate(data.period_start)} – ${formatDate(data.period_end)}`;
                 }
                 if (cycleError) { cycleError.hidden = !data.cycle_error; cycleError.textContent = data.cycle_error || ''; }
@@ -531,7 +564,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
                 if (legacyGroup) legacyGroup.hidden = !data.needs_previous_date;
                 if (legacyDate) legacyDate.required = Boolean(data.needs_previous_date);
-                setReadingLocked(Boolean(data.cycle_error || data.already_exists));
+                setReadingLocked(Boolean(!hasActualReadingDate || data.cycle_error || data.already_exists));
                 if (data.electricity_old !== undefined) {
                     if (inputEOld) inputEOld.value = data.electricity_old;
                     if (inputWOld) inputWOld.value = data.water_old;
@@ -604,18 +637,18 @@ document.addEventListener('DOMContentLoaded', function () {
                 selectRoom.value = firstVisibleRoom;
             }
 
-            suggestRoomDate();
+            resetReadingDates();
             fetchPrevious();
         });
     }
 
-    function suggestRoomDate() {
+    function resetReadingDates() {
         if (isEditing || !selectRoom || !inputDate) return;
-        const suggested = selectRoom.selectedOptions[0]?.dataset.suggestedDate;
-        if (suggested) inputDate.value = suggested;
+        const scheduled = selectRoom.selectedOptions[0]?.dataset.scheduledDate;
+        inputDate.value = scheduled && scheduled >= today ? scheduled : '';
         if (legacyDate) legacyDate.value = '';
     }
-    if (selectRoom) selectRoom.addEventListener('change', () => { suggestRoomDate(); fetchPrevious(); });
+    if (selectRoom) selectRoom.addEventListener('change', () => { resetReadingDates(); fetchPrevious(); });
     if (inputDate) inputDate.addEventListener('input', fetchPrevious);
     if (inputDate) inputDate.addEventListener('change', fetchPrevious);
     if (legacyDate) legacyDate.addEventListener('change', fetchPrevious);

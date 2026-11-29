@@ -88,7 +88,7 @@
                             </td>
                             <td>{{ \Carbon\Carbon::parse($req->appointment_date)->format('d/m/Y') }}</td>
                             <td>{{ ($req->status ?? $req->appointment_status ?? '') === 'pending' ? 'Chờ duyệt' : 'Đã xác nhận' }}</td>
-                            <td><a href="{{ route('owner.contracts.create', ['tenant_id' => $req->tenant_id, 'room_id' => $req->room_id]) }}" class="btn btn-sm btn-outline-success">Dùng để tạo HĐ</a></td>
+                            <td><a href="{{ route('owner.contracts.create', ['viewing_appointment_id' => $req->id]) }}" class="btn btn-sm btn-outline-success">Dùng để tạo HĐ</a></td>
                         </tr>
                         @endforeach
                     </tbody>
@@ -110,13 +110,26 @@
                 @endif
                 <div class="row g-3">
                     <div class="col-md-12">
-                        <label class="form-label">Phòng trống <span class="text-danger">*</span></label>
-                        <select name="room_id" id="roomSelect" class="form-select" required>
+                        <label for="roomSelect" class="form-label">Phòng trống <span class="text-danger">*</span></label>
+                        @if($selectedAppointment)
+                            <input type="hidden" name="viewing_appointment_id" value="{{ $selectedAppointment->id }}">
+                            <input type="hidden" name="room_id" value="{{ $selectedRoomId }}">
+                        @endif
+                        <select id="roomSelect" class="form-select"
+                            @if($selectedAppointment) disabled aria-describedby="lockedRoomHelp" @else name="room_id" required @endif>
                             <option value="">Chọn phòng trống</option>
                             @foreach($rooms as $room)
-                                <option value="{{ $room->id }}" data-property-id="{{ $room->property_id }}" data-price="{{ $room->price }}" data-deposit="{{ $room->deposit }}" @selected((string) old('room_id', request('room_id')) === (string) $room->id)>{{ $room->name }} — {{ $room->property->name }}</option>
+                                @php
+                                    $termination = $roomTerminations->get($room->id);
+                                @endphp
+                                <option value="{{ $room->id }}" data-property-id="{{ $room->property_id }}" data-price="{{ $room->price }}" data-deposit="{{ $room->deposit }}"
+                                    data-initial-electricity="{{ $termination?->electricity_new }}" data-initial-water="{{ $termination?->water_new }}"
+                                    @selected((string) $selectedRoomId === (string) $room->id)>{{ $room->name }} — {{ $room->property->name }}</option>
                             @endforeach
                         </select>
+                        @if($selectedAppointment)
+                            <div id="lockedRoomHelp" class="form-text">Phòng được lấy từ yêu cầu thuê đã chọn.</div>
+                        @endif
                     </div>
 
                     <div class="col-12">
@@ -125,12 +138,12 @@
 
                     {{-- Nút chuyển đổi 2 chế độ Người thuê --}}
                     @php
-                        $defaultMode = old('tenant_mode', request('tenant_id') ? 'existing' : ($tenants->isEmpty() ? 'walkin' : 'existing'));
+                        $defaultMode = $selectedAppointment ? 'existing' : old('tenant_mode', (request('tenant_id') || $tenants->isNotEmpty()) ? 'existing' : 'walkin');
                     @endphp
                     <div class="col-12">
                         <label class="form-label d-block mb-2">Hình thức tiếp nhận người thuê <span class="text-danger">*</span></label>
                         <div class="row g-2">
-                            <div class="col-md-6">
+                            <div @class(['col-12' => $selectedAppointment, 'col-md-6' => !$selectedAppointment])>
                                 <label class="tenant-mode-card w-100 h-100 {{ $defaultMode === 'existing' ? 'active' : '' }}" id="modeCardExisting">
                                     <input type="radio" name="tenant_mode" value="existing" id="modeExisting" class="form-check-input" @checked($defaultMode === 'existing')>
                                     <div>
@@ -139,6 +152,7 @@
                                     </div>
                                 </label>
                             </div>
+                            @unless($selectedAppointment)
                             <div class="col-md-6">
                                 <label class="tenant-mode-card w-100 h-100 {{ $defaultMode === 'walkin' ? 'active' : '' }}" id="modeCardWalkin">
                                     <input type="radio" name="tenant_mode" value="walkin" id="modeWalkin" class="form-check-input" @checked($defaultMode === 'walkin')>
@@ -148,6 +162,7 @@
                                     </div>
                                 </label>
                             </div>
+                            @endunless
                         </div>
                     </div>
 
@@ -171,6 +186,7 @@
                     </div>
 
                     {{-- Chế độ 2: Khách vãng lai --}}
+                    @unless($selectedAppointment)
                     <div class="col-12 {{ $defaultMode === 'walkin' ? '' : 'd-none' }}" id="walkinTenantSection">
                         <div class="border rounded-3 p-3 bg-light">
                             <div class="mb-3">
@@ -199,6 +215,7 @@
                             </div>
                         </div>
                     </div>
+                    @endunless
 
                     <div class="col-md-6">
                         <label class="form-label">Ngày bắt đầu <span class="text-danger">*</span></label>
@@ -209,12 +226,12 @@
                         <input type="date" name="end_date" id="endDateInput" value="{{ old('end_date') }}" class="form-control" required>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">Tiền thuê (đ/tháng) <span class="text-danger">*</span></label>
-                        <input type="number" id="rentInput" name="rent" min="0" step="1" value="{{ old('rent') !== null ? (int) old('rent') : '' }}" class="form-control" required>
+                        <label for="rentInput" class="form-label">Tiền thuê (đ/tháng)</label>
+                        <input type="number" id="rentInput" value="{{ $selectedRoom?->price }}" class="form-control bg-light" readonly>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label">Tiền cọc (đ) <span class="text-danger">*</span></label>
-                        <input type="number" id="depositInput" name="deposit" min="0" step="1" value="{{ old('deposit') !== null ? (int) old('deposit') : '' }}" class="form-control" required>
+                        <label for="depositInput" class="form-label">Tiền cọc (đ)</label>
+                        <input type="number" id="depositInput" value="{{ $selectedRoom?->deposit }}" class="form-control bg-light" readonly>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label">Chu kỳ thanh toán</label>
@@ -229,6 +246,30 @@
                             <option value="draft">Lưu nháp</option>
                         </select>
                     </div>
+                    <fieldset class="col-12">
+                        @php
+                            $selectedTermination = $roomTerminations->get($selectedRoomId);
+                        @endphp
+                        <legend class="form-label">Chỉ số điện nước lúc bàn giao</legend>
+                        <p id="handoverReadingsHelp" class="form-text mt-0 mb-2">
+                            <span id="inheritedReadingsHelp" @if(!$selectedTermination) hidden @endif>Chỉ số được lấy từ lần thanh lý gần nhất của phòng.</span>
+                            <span id="manualReadingsHelp" @if($selectedTermination) hidden @endif>Nhập số đang hiển thị trên đồng hồ khi khách nhận phòng.</span>
+                        </p>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label for="initialElectricityReading" class="form-label">Chỉ số điện (kWh)</label>
+                                <input type="number" id="initialElectricityReading" name="initial_electricity_reading"
+                                    min="0" max="99999999.99" step="0.01" value="{{ $selectedTermination?->electricity_new ?? old('initial_electricity_reading') }}"
+                                    class="form-control" aria-describedby="handoverReadingsHelp" @if($selectedTermination) readonly @else required @endif>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="initialWaterReading" class="form-label">Chỉ số nước (m³)</label>
+                                <input type="number" id="initialWaterReading" name="initial_water_reading"
+                                    min="0" max="99999999.99" step="0.01" value="{{ $selectedTermination?->water_new ?? old('initial_water_reading') }}"
+                                    class="form-control" aria-describedby="handoverReadingsHelp" @if($selectedTermination) readonly @else required @endif>
+                            </div>
+                        </div>
+                    </fieldset>
                     <div class="col-12">
                         <label class="form-label">Dịch vụ áp dụng cho hợp đồng</label>
                         <div class="form-text mb-2">Chọn phòng để xem các dịch vụ đang hoạt động tại nhà trọ đó. Điện, nước sẽ được tính theo chỉ số hàng tháng.</div>
@@ -293,7 +334,7 @@
         <script>
         (function () {
             var roomAppointments = @json($appointmentsByRoom ?? []);
-            var preselectedTenantId = "{{ old('tenant_id', request('tenant_id', '')) }}";
+            var preselectedTenantId = "{{ old('tenant_id', $selectedAppointment?->tenant_id ?? request('tenant_id', '')) }}";
 
             // Giá phòng tự động điền khi chọn phòng
             var roomSelect = document.getElementById('roomSelect');
@@ -320,12 +361,15 @@
             function updatePrice() {
                 if (!roomSelect) return;
                 var opt = roomSelect.options[roomSelect.selectedIndex];
-                if (!opt || !opt.value) { priceBox.classList.add('d-none'); return; }
-                var price = Math.round(parseFloat(opt.getAttribute('data-price') || 0));
-                var deposit = Math.round(parseFloat(opt.getAttribute('data-deposit') || 0));
-                if (!rentInput.value) rentInput.value = price;
-                if (!depositInput.value) depositInput.value = deposit;
-                priceBox.textContent = 'Giá phòng: ' + fmt(price) + ' đ/tháng · Cọc gợi ý: ' + fmt(deposit) + ' đ';
+                if (!opt || !opt.value) {
+                    rentInput.value = '';
+                    depositInput.value = '';
+                    priceBox.classList.add('d-none');
+                    return;
+                }
+                rentInput.value = opt.dataset.price;
+                depositInput.value = opt.dataset.deposit;
+                priceBox.textContent = 'Giá phòng: ' + fmt(rentInput.value) + ' đ/tháng · Tiền cọc: ' + fmt(depositInput.value) + ' đ';
                 priceBox.classList.remove('d-none');
             }
 
@@ -429,12 +473,31 @@
                 }
             }
 
+            function updateHandoverReadings(clearManualValues = false) {
+                var roomOption = roomSelect.options[roomSelect.selectedIndex];
+                var electricity = document.getElementById('initialElectricityReading');
+                var water = document.getElementById('initialWaterReading');
+                var fromTermination = Boolean(roomOption?.dataset.initialElectricity && roomOption.dataset.initialWater);
+
+                electricity.readOnly = water.readOnly = fromTermination;
+                electricity.required = water.required = !fromTermination;
+                document.getElementById('inheritedReadingsHelp').hidden = !fromTermination;
+                document.getElementById('manualReadingsHelp').hidden = fromTermination;
+
+                if (fromTermination || clearManualValues) {
+                    electricity.value = fromTermination ? roomOption.dataset.initialElectricity : '';
+                    water.value = fromTermination ? roomOption.dataset.initialWater : '';
+                }
+            }
+
             if (roomSelect) {
                 roomSelect.addEventListener('change', function () {
+                    updateHandoverReadings(true);
                     updatePrice();
                     updateTenantList();
                     updateServices();
                 });
+                updateHandoverReadings();
                 updatePrice();
                 updateTenantList();
                 updateServices();
@@ -572,21 +635,6 @@
                         }
                     }
 
-                    var rentVal = rentInput ? parseFloat(rentInput.value) : -1;
-                    if (isNaN(rentVal) || rentVal < 0) {
-                        alert('Tiền thuê phòng phải lớn hơn hoặc bằng 0 đ.');
-                        if (rentInput) rentInput.focus();
-                        e.preventDefault();
-                        return false;
-                    }
-
-                    var depositVal = depositInput ? parseFloat(depositInput.value) : -1;
-                    if (isNaN(depositVal) || depositVal < 0) {
-                        alert('Tiền cọc phòng phải lớn hơn hoặc bằng 0 đ.');
-                        if (depositInput) depositInput.focus();
-                        e.preventDefault();
-                        return false;
-                    }
                 });
             }
         })();

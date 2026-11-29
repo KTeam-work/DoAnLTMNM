@@ -140,6 +140,8 @@ class ContractServiceUtilityApiTest extends TestCase
             'end_date' => '2026-12-31',
             'rent' => 3000000,
             'deposit' => 3000000,
+            'initial_electricity_reading' => 0,
+            'initial_water_reading' => 0,
             'status' => 'active',
         ])->assertCreated()->json('data');
 
@@ -172,6 +174,7 @@ class ContractServiceUtilityApiTest extends TestCase
         ])->assertOk();
         $this->getJson('/owner/services')->assertOk()->assertJsonCount(1, 'data');
 
+        $this->travelTo(\Carbon\Carbon::parse('2026-02-01 09:00:00'));
         $reading = $this->postJson('/owner/utilities', [
             'room_id' => $room->id,
             'month' => '2026-02-01',

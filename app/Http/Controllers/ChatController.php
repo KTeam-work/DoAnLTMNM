@@ -23,7 +23,7 @@ class ChatController extends Controller
             $conversation = null;
         }
         $conversations = Conversation::query()->where(fn ($q) => $q->where('tenant_id', $user->id)->orWhere('owner_id', $user->id))
-            ->with(['room', 'owner', 'tenant'])->withCount(['messages as unread_count' => fn ($q) => $q->where('sender_id', '!=', $user->id)->whereNull('read_at')])
+            ->with(['room', 'owner', 'tenant', 'latestMessage'])->withCount(['messages as unread_count' => fn ($q) => $q->where('sender_id', '!=', $user->id)->whereNull('read_at')])
             ->orderByDesc('updated_at')->get();
         $messages = $conversation ? $conversation->messages()->orderBy('id')->get() : collect();
         return view('chat.index', compact('conversation', 'conversations', 'messages', 'user'));

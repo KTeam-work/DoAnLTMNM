@@ -162,7 +162,7 @@
                     <div class="info-tile">
                         <span class="tile-label">Chốt điện ban đầu</span>
                         <div class="tile-value">
-                            {{ number_format((float)$contract->initial_electricity_reading) }} kWh
+                            {{ number_format((float) $contract->initial_electricity_reading, 2, ',', '.') }} kWh
                         </div>
                         <div class="tile-sub">Chỉ số công tơ lúc nhận phòng</div>
                     </div>
@@ -171,7 +171,7 @@
                     <div class="info-tile">
                         <span class="tile-label">Chốt nước ban đầu</span>
                         <div class="tile-value">
-                            {{ number_format((float)$contract->initial_water_reading) }} m³
+                            {{ number_format((float) $contract->initial_water_reading, 2, ',', '.') }} m³
                         </div>
                         <div class="tile-sub">Chỉ số đồng hồ lúc nhận phòng</div>
                     </div>

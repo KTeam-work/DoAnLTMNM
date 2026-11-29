@@ -4,17 +4,42 @@ import Pusher from 'pusher-js';
 const config = window.chatConfig;
 const box = document.getElementById('chat-messages');
 const status = document.getElementById('chat-status');
+const notice = document.getElementById('chat-notice');
+const activeThread = document.querySelector('.chat-thread-active');
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 const headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf};
 if (box) box.scrollTop = box.scrollHeight;
 function append(message) {
     if (!box || box.querySelector(`[data-id="${message.id}"]`)) return;
-    const bubble = document.createElement('div');
-    bubble.className = 'bubble' + (message.sender_id === config.userId ? ' mine' : '');
-    bubble.dataset.id = message.id;
-    const body = document.createElement('span'); body.textContent = message.body;
-    const time = document.createElement('time'); time.textContent = new Date(message.created_at).toLocaleString('vi-VN', {hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric'});
-    bubble.append(body, time); box.append(bubble); box.scrollTop = box.scrollHeight;
+
+    document.getElementById('chat-history-empty')?.remove();
+
+    const entry = document.createElement('div');
+    const isMine = message.sender_id === config.userId;
+    entry.className = 'chat-message';
+    entry.classList.toggle('chat-message-mine', isMine);
+    entry.dataset.id = message.id;
+
+    const body = document.createElement('span');
+    body.className = 'chat-message-text';
+    body.textContent = message.body;
+
+    const time = document.createElement('time');
+    const sentAt = new Date(message.created_at);
+    time.dateTime = message.created_at;
+    time.textContent = sentAt.toLocaleString('vi-VN', {hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric'});
+
+    entry.append(body, time);
+    box.append(entry);
+    box.scrollTop = box.scrollHeight;
+
+    if (activeThread) {
+        activeThread.querySelector('.chat-thread-preview').textContent = isMine ? `Bạn: ${message.body}` : message.body;
+        const previewTime = activeThread.querySelector('time');
+        previewTime.dateTime = message.created_at;
+        previewTime.textContent = sentAt.toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit'});
+        previewTime.hidden = false;
+    }
 }
 if (config.key) {
     window.Pusher = Pusher;
@@ -25,10 +50,9 @@ if (config.key) {
         if (message.conversation_id === config.conversationId) {
             append(message);
             if (message.sender_id !== config.userId) fetch(config.readUrl, {method: 'POST', headers});
-        } else if (message.sender_id !== config.userId) {
-            const notice = document.createElement('div'); notice.className = 'alert alert-success m-2';
+        } else if (message.sender_id !== config.userId && notice) {
+            notice.hidden = false;
             notice.textContent = 'Bạn có tin nhắn mới. Tải lại trang để xem.';
-            document.querySelector('.chat-list').prepend(notice);
         }
     });
 } else if (status) status.textContent = 'Chưa cấu hình kết nối chat.';
