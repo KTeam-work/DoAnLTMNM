@@ -278,7 +278,7 @@
                         <button type="button" class="btn btn-secondary px-4 rounded-3" data-bs-dismiss="modal">Đóng</button>
                     </div>
                 @else
-                    <form method="POST" action="{{ route('owner.rooms.store') }}" id="modalCreateRoomForm">
+                    <form method="POST" action="{{ route('owner.rooms.store') }}" id="modalCreateRoomForm" data-room-amounts>
                         @csrf
                         <div class="modal-body p-4">
                             <div class="row g-3">
@@ -322,14 +322,14 @@
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label fw-semibold">Giá thuê (đ/tháng) <span class="text-danger">*</span></label>
-                                    <input id="modal_price" name="price" type="text" value="{{ old('price') }}" class="form-control" placeholder="Ví dụ: 3.000.000" required autocomplete="off">
-                                    <div class="form-text text-primary fw-medium" id="modalPricePreview" style="font-size: 11.5px; min-height: 18px;"></div>
+                                    <input id="modal_price" name="price" type="text" inputmode="numeric" value="{{ old('price') }}" class="form-control" placeholder="Ví dụ: 3.000.000" required autocomplete="off">
+                                    <div class="form-text text-primary fw-medium" data-price-preview style="font-size: 11.5px; min-height: 18px;"></div>
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label fw-semibold">Tiền đặt cọc (đ) <span class="text-danger">*</span></label>
                                     <input id="modal_deposit" name="deposit" type="text" value="{{ old('deposit') }}" class="form-control" placeholder="Bằng giá thuê" required readonly autocomplete="off">
-                                    <div class="form-text text-primary fw-medium" id="modalDepositPreview" style="font-size: 11.5px; min-height: 18px;"></div>
-                                    <div id="modalDepositError" class="text-danger small mt-1" style="display: none;">Tiền cọc không được lớn hơn tiền thuê.</div>
+                                    <div class="form-text text-primary fw-medium" data-deposit-preview style="font-size: 11.5px; min-height: 18px;"></div>
+                                    <div class="form-text">Tiền đặt cọc tự động bằng giá thuê.</div>
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label fw-semibold">Sức chứa tối đa (người) <span class="text-danger">*</span></label>
@@ -361,6 +361,7 @@
 
  
 @push('scripts')
+    <script src="{{ asset('js/tv3/rooms/amounts.js') }}?v={{ filemtime(public_path('js/tv3/rooms/amounts.js')) }}"></script>
     <script src="{{ asset('js/tv3/rooms/manage.js') }}"></script>
     <script>
         if (typeof window.initRoomManage === 'function') {
@@ -377,39 +378,6 @@
                 }
                 propSel.addEventListener('change', updateCode);
                 updateCode();
-            }
-
-            function setupCurFmt(inpId, prevId) {
-                var inp = document.getElementById(inpId);
-                var prev = document.getElementById(prevId);
-                if (!inp || !prev) return;
-                function updateCurrency() {
-                    var raw = inp.value.replace(/\D/g, '');
-                    if (!raw) { prev.textContent = ''; return; }
-                    var num = Number(raw);
-                    inp.value = num.toLocaleString('vi-VN');
-                    if (num >= 1e6) {
-                        prev.textContent = '≈ ' + (num / 1e6).toLocaleString('vi-VN', {maximumFractionDigits: 2}) + ' triệu đồng';
-                    } else if (num >= 1e3) {
-                        prev.textContent = '≈ ' + (num / 1e3).toLocaleString('vi-VN', {maximumFractionDigits: 2}) + ' nghìn đồng';
-                    } else {
-                        prev.textContent = '≈ ' + num.toLocaleString('vi-VN') + ' đồng';
-                    }
-                }
-                inp.addEventListener('input', updateCurrency);
-                updateCurrency();
-            }
-            setupCurFmt('modal_price', 'modalPricePreview');
-            setupCurFmt('modal_deposit', 'modalDepositPreview');
-            var price = document.getElementById('modal_price');
-            var deposit = document.getElementById('modal_deposit');
-            if (price && deposit) {
-                function syncDeposit() {
-                    deposit.value = price.value;
-                    deposit.dispatchEvent(new Event('input'));
-                }
-                price.addEventListener('input', syncDeposit);
-                syncDeposit();
             }
 
             @if ($errors->has('name') && old('property_id'))

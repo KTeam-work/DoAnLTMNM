@@ -390,93 +390,96 @@ class OwnerContractController extends Controller{
                 'initial_water_reading.*' => 'Chỉ số nước bàn giao phải từ 0 đến 99.999.999,99 và có tối đa 2 chữ số thập phân.',
             ]);
 
-        $isNewAccount = false;
-        $defaultPassword = '';
-
-        if ($tenantMode === 'walkin') {
-            $email = trim(strtolower($data['walkin_email']));
-            $phone = trim($data['walkin_phone']);
-            $name = trim($data['walkin_name']);
-            $idCard = !empty($data['walkin_identity_card']) ? trim($data['walkin_identity_card']) : null;
-
-            // Kiểm tra: Tìm tài khoản dựa CHÍNH XÁC theo Email khách thuê nhập vào
-            $tenant = User::query()
-                ->where('email', $email)
-                ->first();
-
-            if ($tenant) {
-                // Đã có tài khoản mang email này: cập nhật thêm phone hoặc CCCD nếu chưa có
-                $updates = [];
-                if (empty($tenant->phone) && !empty($phone)) {
-                    $updates['phone'] = $phone;
-                }
-                if (empty($tenant->identity_card) && !empty($idCard)) {
-                    $updates['identity_card'] = $idCard;
-                }
-                if (!empty($updates)) {
-                    $tenant->update($updates);
-                }
-                $isNewAccount = false;
-                $defaultPassword = $tenant->initial_password ?? 'Mật khẩu tài khoản đã đăng ký của khách';
-            } else {
-                // Hệ thống tự động tạo mật khẩu ngẫu nhiên cho khách vãng lai (ví dụ: TroOi@4829)
-                $generatedPassword = 'TroOi@' . random_int(1000, 9999);
-                $defaultPassword = $generatedPassword;
-
-                $tenant = User::create([
-                    'name' => $name,
-                    'email' => $email,
-                    'phone' => $phone,
-                    'identity_card' => $idCard,
-                    'role' => 'tenant',
-                    'status' => 'active',
-                    'password' => Hash::make($generatedPassword),
-                    'initial_password' => $generatedPassword,
-                ]);
-                $isNewAccount = true;
-            }
-
-            $data['tenant_id'] = $tenant->id;
-        } else {
-            $tenant = User::query()->findOrFail($data['tenant_id']);
-            $defaultPassword = $tenant->initial_password ?? 'Mật khẩu tài khoản đã đăng ký của khách';
-        }
-
-        abort_unless($tenant->role === 'tenant' && $tenant->status === 'active', 422, 'Tài khoản người thuê không hợp lệ hoặc đang bị khóa.');
-        abort_if(Contract::query()->where('room_id', $room->id)->where('status', 'active')->exists(), 422, 'Phòng này hiện đã có hợp đồng đang hoạt động.');
-
-        $selectedServiceIds = collect($data['service_ids'] ?? [])->map(fn ($id) => (int) $id)->unique()->values();
-        $services = Service::query()
-            ->join('property_services as ps', 'ps.service_id', '=', 'services.id')
-            ->join('properties as p', 'p.id', '=', 'ps.property_id')
-            ->where('services.owner_id', $owner->id)
-            ->where('services.status', 'active')
-            ->where('ps.status', 'active')
-            ->where('p.owner_id', $owner->id)
-            ->where('p.status', 'active')
-            ->where('ps.property_id', $room->property_id)
-            ->whereNotIn('services.unit', ['kWh', 'm³'])
-            ->whereIn('services.id', $selectedServiceIds)
-            ->get(['services.id', 'ps.price as price']);
-        abort_unless($services->count() === $selectedServiceIds->count(), 422, 'Một hoặc nhiều dịch vụ không hợp lệ.');
-
-        $status = $data['status'] ?? 'draft';
-        $contractData = Arr::except($data, [
-            'tenant_mode',
-            'walkin_name',
-            'walkin_phone',
-            'walkin_email',
-            'walkin_identity_card',
-            'service_ids',
-            'service_quantities',
-            'viewing_appointment_id',
-        ]);
-
-        $contract = DB::transaction(function () use ($contractData, $handoverReadings, $data, $owner, $room, $services, $status, $appointment) {
+        [$contract, $tenant, $defaultPassword, $isNewAccount] = DB::transaction(function () use ($data, $handoverReadings, $owner, $room, $appointment, $tenantMode) {
             $room = Room::query()->lockForUpdate()->findOrFail($room->id);
-            if ($appointment && ($room->status !== 'available' || $room->contracts()->whereIn('status', ['draft', 'active'])->exists())) {
-                throw ValidationException::withMessages(['room_id' => 'Phòng của yêu cầu thuê đã chọn hiện không còn trống.']);
+            if ($room->status === 'maintenance') {
+                throw ValidationException::withMessages(['room_id' => 'Phòng đang bảo trì, không thể lập hợp đồng.']);
             }
+
+            if ($room->status !== 'available' || $room->contracts()->whereIn('status', ['draft', 'active'])->exists()) {
+                throw ValidationException::withMessages(['room_id' => 'Phòng đã chọn hiện không còn trống.']);
+            }
+
+            $isNewAccount = false;
+            $defaultPassword = '';
+
+            if ($tenantMode === 'walkin') {
+                $email = trim(strtolower($data['walkin_email']));
+                $phone = trim($data['walkin_phone']);
+                $name = trim($data['walkin_name']);
+                $idCard = !empty($data['walkin_identity_card']) ? trim($data['walkin_identity_card']) : null;
+
+                // Kiểm tra: Tìm tài khoản dựa CHÍNH XÁC theo Email khách thuê nhập vào
+                $tenant = User::query()
+                    ->where('email', $email)
+                    ->first();
+
+                if ($tenant) {
+                    // Đã có tài khoản mang email này: cập nhật thêm phone hoặc CCCD nếu chưa có
+                    $updates = [];
+                    if (empty($tenant->phone) && !empty($phone)) {
+                        $updates['phone'] = $phone;
+                    }
+                    if (empty($tenant->identity_card) && !empty($idCard)) {
+                        $updates['identity_card'] = $idCard;
+                    }
+                    if (!empty($updates)) {
+                        $tenant->update($updates);
+                    }
+                    $isNewAccount = false;
+                    $defaultPassword = $tenant->initial_password ?? 'Mật khẩu tài khoản đã đăng ký của khách';
+                } else {
+                    // Hệ thống tự động tạo mật khẩu ngẫu nhiên cho khách vãng lai (ví dụ: TroOi@4829)
+                    $generatedPassword = 'TroOi@' . random_int(1000, 9999);
+                    $defaultPassword = $generatedPassword;
+
+                    $tenant = User::create([
+                        'name' => $name,
+                        'email' => $email,
+                        'phone' => $phone,
+                        'identity_card' => $idCard,
+                        'role' => 'tenant',
+                        'status' => 'active',
+                        'password' => Hash::make($generatedPassword),
+                        'initial_password' => $generatedPassword,
+                    ]);
+                    $isNewAccount = true;
+                }
+
+                $data['tenant_id'] = $tenant->id;
+            } else {
+                $tenant = User::query()->findOrFail($data['tenant_id']);
+                $defaultPassword = $tenant->initial_password ?? 'Mật khẩu tài khoản đã đăng ký của khách';
+            }
+
+            abort_unless($tenant->role === 'tenant' && $tenant->status === 'active', 422, 'Tài khoản người thuê không hợp lệ hoặc đang bị khóa.');
+
+            $selectedServiceIds = collect($data['service_ids'] ?? [])->map(fn ($id) => (int) $id)->unique()->values();
+            $services = Service::query()
+                ->join('property_services as ps', 'ps.service_id', '=', 'services.id')
+                ->join('properties as p', 'p.id', '=', 'ps.property_id')
+                ->where('services.owner_id', $owner->id)
+                ->where('services.status', 'active')
+                ->where('ps.status', 'active')
+                ->where('p.owner_id', $owner->id)
+                ->where('p.status', 'active')
+                ->where('ps.property_id', $room->property_id)
+                ->whereNotIn('services.unit', ['kWh', 'm³'])
+                ->whereIn('services.id', $selectedServiceIds)
+                ->get(['services.id', 'ps.price as price']);
+            abort_unless($services->count() === $selectedServiceIds->count(), 422, 'Một hoặc nhiều dịch vụ không hợp lệ.');
+
+            $status = $data['status'] ?? 'draft';
+            $contractData = Arr::except($data, [
+                'tenant_mode',
+                'walkin_name',
+                'walkin_phone',
+                'walkin_email',
+                'walkin_identity_card',
+                'service_ids',
+                'service_quantities',
+                'viewing_appointment_id',
+            ]);
 
             $contract = Contract::query()->create([
                 ...$contractData,
@@ -507,7 +510,7 @@ class OwnerContractController extends Controller{
             // Khi tạo hợp đồng (kể cả bản nháp), phòng đều chuyển sang trạng thái đã thuê để ẩn khỏi web
             $room->update(['status' => 'rented']);
 
-            return $contract;
+            return [$contract, $tenant, $defaultPassword, $isNewAccount];
         });
 
         $contract->load(['room.property', 'tenant:id,name,email,phone,identity_card']);
@@ -595,12 +598,13 @@ class OwnerContractController extends Controller{
             'relationship.in' => 'Mối quan hệ đã chọn không hợp lệ.',
         ]);
         $member = DB::transaction(function () use ($contract, $data) {
-            $locked = Contract::query()->with(['room', 'tenant'])->lockForUpdate()->findOrFail($contract->id);
+            $locked = Contract::query()->lockForUpdate()->findOrFail($contract->id);
             if ($locked->status === 'terminated') {
                 throw ValidationException::withMessages(['member' => 'Hợp đồng đã thanh lý, không thể thay đổi người ở cùng.']);
             }
-            if (1 + $locked->members()->count() >= $locked->room->max_people) {
-                throw ValidationException::withMessages(['member' => 'Phòng đã đủ số người tối đa (' . $locked->room->max_people . ' người).']);
+            $room = Room::query()->lockForUpdate()->findOrFail($locked->room_id);
+            if (1 + $locked->members()->count() >= $room->max_people) {
+                throw ValidationException::withMessages(['member' => 'Phòng đã đủ số người tối đa (' . $room->max_people . ' người).']);
             }
             if (($locked->tenant?->identity_card && $locked->tenant->identity_card === $data['identity_card']) ||
                 $locked->members()->where('identity_card', $data['identity_card'])->exists()) {

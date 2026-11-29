@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Contract;
 use App\Models\Property;
 use App\Models\Room;
 use App\Models\User;
@@ -97,6 +98,60 @@ class ContractServiceUtilityApiTest extends TestCase
         $this->assertDatabaseHas('property_services', ['service_id' => $service->id, 'price' => 500.50]);
         $this->deleteJson("/owner/services/{$service->id}")->assertStatus(405);
         $this->assertDatabaseHas('services', ['id' => $service->id]);
+    }
+
+    public function test_service_names_are_unique_per_owner_ignoring_case_and_extra_whitespace(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner']);
+        $otherOwner = User::factory()->create(['role' => 'owner']);
+        $property = Property::create([
+            'owner_id' => $owner->id, 'name' => 'Nhà trọ A', 'type' => 'rooming_house',
+            'address' => 'Đường A', 'district' => 'Quận 1', 'ward' => 'Phường 1',
+        ]);
+        $indexUrl = route('owner.services.index', ['property_id' => $property->id]);
+        $payload = ['property_id' => $property->id, 'unit' => 'tháng', 'price_vnd' => '5.000'];
+        $existing = $owner->services()->create(['name' => 'Giữ   xe', 'unit' => 'tháng', 'price' => 5000, 'status' => 'active']);
+        $otherService = $owner->services()->create(['name' => 'Internet', 'unit' => 'tháng', 'price' => 5000, 'status' => 'active']);
+
+        $this->actingAs($owner)->from($indexUrl)->post(
+            route('owner.services.store'),
+            $payload + ['name' => '  GIỮ XE  ']
+        )->assertRedirect($indexUrl)->assertSessionHasErrors(['name' => 'Tên dịch vụ này đã tồn tại.']);
+        $this->get($indexUrl)->assertOk()->assertSee('aria-describedby="modalServiceNameError"', false)
+            ->assertSee('Tên dịch vụ này đã tồn tại.');
+
+        $this->putJson(route('owner.services.update', $otherService), ['name' => "Giữ\t xe"])
+            ->assertUnprocessable()->assertJsonValidationErrors('name');
+        $this->assertSame('Internet', $otherService->fresh()->name);
+        $this->assertSame(2, $owner->services()->count());
+        $this->putJson(route('owner.services.update', $existing), ['name' => 'GIỮ XE'])
+            ->assertOk()->assertJsonPath('data.name', 'GIỮ XE');
+
+        $this->actingAs($otherOwner)->postJson(route('owner.services.store'), [
+            'name' => 'Giữ xe', 'unit' => 'tháng', 'price' => 5000,
+        ])->assertCreated();
+    }
+
+    public function test_edit_service_form_rejects_an_existing_duplicate_name_until_it_is_changed(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner']);
+        $owner->services()->create(['name' => 'Giữ xe', 'unit' => 'tháng', 'price' => 5000, 'status' => 'active']);
+        $service = $owner->services()->create(['name' => 'GIỮ   XE', 'unit' => 'tháng', 'price' => 5000, 'status' => 'active']);
+        $editUrl = route('owner.services.edit', $service->id);
+        $updateUrl = route('owner.services.update', $service);
+        $form = ['_method' => 'PUT', 'unit' => 'tháng', 'price_vnd' => '6.000', 'status' => 'active'];
+
+        $this->actingAs($owner)->get($editUrl)->assertOk()->assertSee('GIỮ   XE');
+        $this->from($editUrl)->post($updateUrl, $form + ['name' => 'GIỮ   XE'])
+            ->assertRedirect($editUrl)->assertSessionHasErrors(['name' => 'Tên dịch vụ này đã tồn tại.']);
+        $this->get($editUrl)->assertOk()->assertSee('Tên dịch vụ này đã tồn tại.');
+        $this->assertSame('5000.00', $service->fresh()->price);
+
+        $this->from($editUrl)->post($updateUrl, $form + ['name' => 'Giữ xe máy'])
+            ->assertRedirect(route('owner.services.index'))->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('services', [
+            'id' => $service->id, 'name' => 'Giữ xe máy', 'price' => 6000,
+        ]);
     }
 
     public function test_owner_and_tenant_can_use_the_assigned_contract_service_and_utility_endpoints(): void
@@ -211,7 +266,7 @@ class ContractServiceUtilityApiTest extends TestCase
         ]);
         $payload = [
             'property_id' => $property->id, 'name' => 'phong a202',
-            'area' => 20, 'price' => 1500000, 'deposit' => 0,
+            'area' => 20, 'price' => 1500000, 'deposit' => 1500000,
             'max_people' => 2, 'status' => 'available',
         ];
         Room::create(array_replace($payload, ['name' => 'Phòng A202', 'floor' => 2, 'room_code' => 'Q1-07']));
@@ -232,6 +287,87 @@ class ContractServiceUtilityApiTest extends TestCase
         $this->put(route('owner.rooms.update', $newRoom), array_replace($payload, [
             'name' => 'PHÒNG A202', 'floor' => 3,
         ]))->assertRedirect($manage)->assertSessionHasNoErrors();
+    }
+
+    public function test_room_creation_and_editing_require_matching_rent_and_deposit(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner']);
+        $property = Property::create([
+            'owner_id' => $owner->id, 'name' => 'Nhà trọ A', 'type' => 'rooming_house',
+            'address' => '1 Đường A', 'district' => 'Quận 1', 'ward' => 'Phường 1',
+        ]);
+        $payload = [
+            'property_id' => $property->id, 'name' => 'A101', 'area' => 20,
+            'max_people' => 2, 'status' => 'available', 'price' => '3.000',
+        ];
+        $this->actingAs($owner);
+        foreach ([2000, 4000] as $deposit) {
+            $this->postJson(route('owner.rooms.store'), $payload + ['deposit' => $deposit])
+                ->assertUnprocessable()->assertJsonValidationErrors('deposit');
+        }
+        $this->assertDatabaseCount('rooms', 0);
+        $this->post(route('owner.rooms.store'), $payload + ['deposit' => '3000'])
+            ->assertRedirect(route('owner.rooms.index'))->assertSessionHasNoErrors();
+
+        $room = Room::sole();
+        $updateUrl = route('owner.rooms.update', $room);
+        $payload['price'] = '4.000';
+        foreach ([3000, 5000] as $deposit) {
+            $this->putJson($updateUrl, $payload + ['deposit' => $deposit])
+                ->assertUnprocessable()->assertJsonValidationErrors('deposit');
+        }
+        $this->assertSame('3000.00', $room->fresh()->price);
+        $this->assertSame('3000.00', $room->fresh()->deposit);
+        $this->put($updateUrl, $payload + ['deposit' => '4.000'])
+            ->assertRedirect(route('owner.rooms.index'))->assertSessionHasNoErrors();
+        $this->assertSame('4000.00', $room->fresh()->price);
+        $this->assertSame('4000.00', $room->fresh()->deposit);
+
+        $room->update(['status' => 'rented', 'deposit' => 2000]);
+        $this->put($updateUrl, array_replace($payload, ['status' => 'rented', 'price' => '5.000', 'deposit' => '5.000']))
+            ->assertRedirect(route('owner.rooms.index'))->assertSessionHasNoErrors();
+        $this->assertSame('4000.00', $room->fresh()->price);
+        $this->assertSame('2000.00', $room->fresh()->deposit);
+    }
+
+    public function test_occupied_room_capacity_cannot_drop_below_registered_occupants(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner']);
+        $tenant = User::factory()->create(['role' => 'tenant']);
+        $property = Property::create([
+            'owner_id' => $owner->id, 'name' => 'Nhà trọ A', 'type' => 'rooming_house',
+            'address' => 'Đường A', 'district' => 'Quận 1', 'ward' => 'Phường 1',
+        ]);
+        $room = Room::create([
+            'property_id' => $property->id, 'name' => 'A101', 'status' => 'rented',
+            'area' => 25, 'price' => 3000000, 'deposit' => 3000000, 'max_people' => 4,
+        ]);
+        $contract = Contract::create([
+            'contract_code' => 'HD-CAPACITY', 'room_id' => $room->id, 'owner_id' => $owner->id,
+            'tenant_id' => $tenant->id, 'status' => 'active', 'payment_cycle' => 'monthly',
+            'start_date' => today()->toDateString(), 'end_date' => today()->addYear()->toDateString(),
+            'rent' => 3000000, 'deposit' => 3000000,
+        ]);
+        $contract->members()->createMany([
+            ['name' => 'Người ở cùng A', 'identity_card' => '012345678901'],
+            ['name' => 'Người ở cùng B', 'identity_card' => '012345678902'],
+        ]);
+        $editUrl = route('owner.rooms.edit', $room);
+        $updateUrl = route('owner.rooms.update', $room);
+        $payload = ['name' => $room->name, 'status' => 'rented', 'area' => 25];
+        $message = 'Phòng đang có 3 người đã đăng ký ở. Sức chứa phải từ 3 người trở lên.';
+
+        $this->actingAs($owner)->get($editUrl)->assertOk()->assertSee('Đã đăng ký 3 người ở.');
+        $this->from($editUrl)->put($updateUrl, $payload + ['max_people' => 2])
+            ->assertRedirect($editUrl)->assertSessionHasErrors(['max_people' => $message]);
+        $this->get($editUrl)->assertOk()->assertSee($message);
+        $this->assertSame(4, $room->fresh()->max_people);
+        foreach ([3, 5] as $capacity) {
+            $this->put($updateUrl, $payload + ['max_people' => $capacity])
+                ->assertRedirect(route('owner.rooms.index'))->assertSessionHasNoErrors();
+            $this->assertSame($capacity, $room->fresh()->max_people);
+        }
+        $this->assertSame(2, $contract->members()->count());
     }
 
     public function test_owner_creates_a_room_for_own_property_and_returns_to_room_management(): void

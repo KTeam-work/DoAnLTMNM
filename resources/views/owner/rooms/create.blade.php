@@ -28,7 +28,7 @@
       </div>
 
       <div class="panel-premium-body">
-        <form method="POST" action="{{ route('owner.rooms.store') }}">
+        <form method="POST" action="{{ route('owner.rooms.store') }}" data-room-amounts>
           @csrf
           @if ($errors->any())
           <div class="alert alert-danger mb-4">
@@ -92,6 +92,7 @@
                 <input
                   id="price"
                   name="price"
+                  inputmode="numeric"
                   type="text"
                   value="{{ old('price') ? number_format((float) preg_replace('/[^\d]/', '', old('price')), 0, ',', '.') : '' }}"
                   class="form-control"
@@ -102,7 +103,7 @@
               </div>
               <div
                 class="form-text text-primary fw-medium"
-                id="pricePreview"
+                data-price-preview
                 style="font-size: 12px; min-height: 18px;">
               </div>
             </div>
@@ -126,15 +127,10 @@
               </div>
               <div
                 class="form-text text-primary fw-medium"
-                id="depositPreview"
+                data-deposit-preview
                 style="font-size: 12px; min-height: 18px;">
               </div>
-              <div
-                id="depositError"
-                class="text-danger small mt-1"
-                style="display: none;">
-                Tiền cọc không được lớn hơn tiền thuê phòng.
-              </div>
+              <div class="form-text">Tiền đặt cọc tự động bằng giá thuê.</div>
             </div>
 
             <div class="col-md-6"><label class="form-label">Sức chứa tối đa (người) <span class="text-danger">*</span></label><input name="max_people" type="number" min="1" value="{{ old('max_people', 1) }}" class="form-control" required></div>
@@ -178,10 +174,6 @@
     (() => {
       const propertySelect = document.getElementById('property_id');
       const roomCodeInput = document.getElementById('room_code_preview');
-      const priceInput = document.getElementById('price');
-      const depositInput = document.getElementById('deposit');
-      const depositError = document.getElementById('depositError');
-      const form = document.querySelector('form');
 
       const updateRoomCodePreview = () => {
         const selectedOption = propertySelect.options[propertySelect.selectedIndex];
@@ -209,69 +201,11 @@
         updateAmenities();
       }
 
-      // Tự động định dạng tiền tệ và hiển thị chữ tiếng Việt
-      function setupCurrencyFormatter(inputId, previewId) {
-        const input = document.getElementById(inputId);
-        const preview = document.getElementById(previewId);
-        if (!input || !preview) return;
-
-        function formatWords(num) {
-          if (num >= 1e9) {
-            const ty = (num / 1e9).toLocaleString('vi-VN', {
-              maximumFractionDigits: 2
-            });
-            return `${ty} tỷ đồng`;
-          }
-          if (num >= 1e6) {
-            const tr = (num / 1e6).toLocaleString('vi-VN', {
-              maximumFractionDigits: 2
-            });
-            return `${tr} triệu đồng`;
-          }
-          if (num >= 1e3) {
-            const k = (num / 1e3).toLocaleString('vi-VN', {
-              maximumFractionDigits: 2
-            });
-            return `${k} nghìn đồng`;
-          }
-          return `${num.toLocaleString('vi-VN')} đồng`;
-        }
-
-        function getRawValue() {
-          return input.value.replace(/\D/g, '');
-        }
-
-        function update() {
-          const raw = getRawValue();
-
-          if (!raw) {
-            preview.textContent = '';
-            return;
-          }
-
-          const num = parseInt(raw, 10);
-          input.value = num.toLocaleString('vi-VN');
-          preview.textContent = '≈ ' + formatWords(num);
-        }
-
-        input.addEventListener('input', update);
-
-        if (input.value) update();
-      }
-
-      setupCurrencyFormatter('price', 'pricePreview');
-      setupCurrencyFormatter('deposit', 'depositPreview');
-
-      if (priceInput && depositInput) {
-        const syncDeposit = () => {
-          depositInput.value = priceInput.value;
-          depositInput.dispatchEvent(new Event('input'));
-        };
-        priceInput.addEventListener('input', syncDeposit);
-        syncDeposit();
-      }
-
     })();
   </script>
 
 @endsection
+
+@push('scripts')
+  <script src="{{ asset('js/tv3/rooms/amounts.js') }}?v={{ filemtime(public_path('js/tv3/rooms/amounts.js')) }}"></script>
+@endpush

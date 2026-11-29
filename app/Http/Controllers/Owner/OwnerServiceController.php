@@ -8,6 +8,9 @@ use App\Models\User;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Normalizer;
 
 class OwnerServiceController extends Controller
 {
@@ -154,19 +157,25 @@ class OwnerServiceController extends Controller
         $propertyId = $data['property_id'] ?? $request->input('property_id');
         unset($data['property_id']);
 
-        $service = $owner->services()->create($data);
+        $service = DB::transaction(function () use ($owner, $data, $propertyId) {
+            User::query()->lockForUpdate()->findOrFail($owner->id);
+            $this->validateUniqueServiceName($owner->id, $data['name']);
+            $service = $owner->services()->create($data);
 
-        if ($propertyId) {
-            DB::table('property_services')->updateOrInsert(
-                ['property_id' => $propertyId, 'service_id' => $service->id],
-                [
-                    'price' => $data['price'],
-                    'status' => $data['status'] ?? 'active',
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]
-            );
-        }
+            if ($propertyId) {
+                DB::table('property_services')->updateOrInsert(
+                    ['property_id' => $propertyId, 'service_id' => $service->id],
+                    [
+                        'price' => $data['price'],
+                        'status' => $data['status'],
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]
+                );
+            }
+
+            return $service;
+        }, 3);
 
         if (! $request->expectsJson()) {
             return redirect()->route('owner.services.index', ['property_id' => $propertyId])->with('success', 'Thêm dịch vụ thành công.');
@@ -188,20 +197,27 @@ class OwnerServiceController extends Controller
         $propertyId = $data['property_id'] ?? $request->input('property_id');
         unset($data['property_id']);
 
-        $service->update($data);
+        DB::transaction(function () use ($service, $data, $propertyId) {
+            User::query()->lockForUpdate()->findOrFail($service->owner_id);
+            $current = Service::query()->findOrFail($service->id);
+            if (isset($data['name'])) {
+                $this->validateUniqueServiceName($current->owner_id, $data['name'], $current->id);
+            }
+            $current->update($data);
 
-        // Lưu đơn giá và gán nhà trọ tương ứng trong property_services
-        if ($propertyId) {
-            DB::table('property_services')->updateOrInsert(
-                ['service_id' => $service->id],
-                [
-                    'property_id' => $propertyId,
-                    'price' => $data['price'],
-                    'status' => $data['status'] ?? 'active',
-                    'updated_at' => now(),
-                ]
-            );
-        }
+            // Lưu đơn giá và gán nhà trọ tương ứng trong property_services
+            if ($propertyId) {
+                DB::table('property_services')->updateOrInsert(
+                    ['service_id' => $current->id],
+                    [
+                        'property_id' => $propertyId,
+                        'price' => $data['price'] ?? $current->price,
+                        'status' => $data['status'] ?? 'active',
+                        'updated_at' => now(),
+                    ]
+                );
+            }
+        }, 3);
 
         if (! $request->expectsJson()) {
             return redirect()->route('owner.services.index', ['property_id' => $propertyId])->with('success', 'Cập nhật dịch vụ thành công.');
@@ -212,6 +228,10 @@ class OwnerServiceController extends Controller
 
     private function validatedService(Request $request, bool $updating = false): array
     {
+        if (is_string($request->input('name'))) {
+            $request->merge(['name' => Str::squish($request->input('name'))]);
+        }
+
         $usesFormattedPrice = $request->has('price_vnd');
         if ($usesFormattedPrice) {
             $formattedPrice = $request->validate([
@@ -229,7 +249,7 @@ class OwnerServiceController extends Controller
 
         $validated = $request->validate([
             'property_id' => ['nullable', 'integer', 'exists:properties,id'],
-            'name' => [$prefix, 'string', 'max:100'],
+            'name' => [...($updating ? ['sometimes'] : []), 'required', 'string', 'max:100'],
             'description' => ['nullable', 'string'],
             'unit' => [$prefix, 'string', 'max:50'],
             'price' => $priceRules,
@@ -241,6 +261,27 @@ class OwnerServiceController extends Controller
         }
 
         return $validated;
+    }
+
+    private function validateUniqueServiceName(int $ownerId, string $name, ?int $currentId = null): void
+    {
+        $nameKey = $this->serviceNameKey($name);
+        $exists = Service::query()
+            ->where('owner_id', $ownerId)
+            ->when($currentId !== null, fn ($query) => $query->whereKeyNot($currentId))
+            ->pluck('name')
+            ->contains(fn (string $existing) => $this->serviceNameKey($existing) === $nameKey);
+
+        if ($exists) {
+            throw ValidationException::withMessages(['name' => 'Tên dịch vụ này đã tồn tại.']);
+        }
+    }
+
+    private function serviceNameKey(string $name): string
+    {
+        $name = Str::squish($name);
+
+        return Str::lower(Normalizer::normalize($name) ?: $name);
     }
 
     private function ownedService(Request $request, ?Service $service): Service

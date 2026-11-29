@@ -48,7 +48,7 @@ class PropertyAmenitiesTest extends TestCase
         $two->amenities()->attach($amenity, ['status' => 'active']);
         $this->actingAs($owner)->post(route('owner.rooms.store'), [
             'property_id' => $one->id, 'name' => 'A1', 'area' => 20,
-            'price' => 1000000, 'deposit' => 0, 'max_people' => 1, 'amenities' => [$amenity->id],
+            'price' => 1000000, 'deposit' => 1000000, 'max_people' => 1, 'amenities' => [$amenity->id],
         ])->assertSessionHasErrors('amenities');
         $this->assertDatabaseMissing('rooms', ['property_id' => $one->id, 'name' => 'A1']);
     }

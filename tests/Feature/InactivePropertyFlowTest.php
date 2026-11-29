@@ -37,7 +37,7 @@ class InactivePropertyFlowTest extends TestCase
         $this->actingAs($owner)->get(route('owner.rooms.create'))->assertOk()->assertSee('Nhà đang kiểm tra')->assertSee('Tạm ngưng');
         $this->get(route('owner.contracts.show', $contract))->assertOk()->assertSee('HD-INACTIVE');
         $this->assertSame('active', $contract->fresh()->status);
-        $this->post(route('owner.rooms.store'), ['property_id' => $property->id, 'name' => 'A2', 'area' => 20, 'price' => 1000000, 'deposit' => 0, 'max_people' => 2])->assertRedirect(route('owner.rooms.index'));
+        $this->post(route('owner.rooms.store'), ['property_id' => $property->id, 'name' => 'A2', 'area' => 20, 'price' => 1000000, 'deposit' => 1000000, 'max_people' => 2])->assertRedirect(route('owner.rooms.index'));
         $newRoom = Room::query()->where('property_id', $property->id)->where('name', 'A2')->firstOrFail();
         $this->assertDatabaseMissing('rental_posts', ['room_id' => $newRoom->id]);
         $this->post(route('owner.rental-posts.store'), ['room_id' => $newRoom->id, 'title' => 'Tin phòng A2', 'description' => 'Mô tả', 'status' => 'draft'])->assertSessionHasErrors('room_id');

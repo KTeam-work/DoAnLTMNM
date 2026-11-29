@@ -135,10 +135,9 @@
                 </table>
             </div>
         </div>
-    </main>
-
     {{-- MODAL THÊM DỊCH VỤ (MODERN DARK NAVY HEADER) --}}
-    <div class="modal fade" id="addServiceModal" tabindex="-1" aria-labelledby="addServiceModalLabel" aria-hidden="true">
+    <div class="modal fade" id="addServiceModal" tabindex="-1" aria-labelledby="addServiceModalLabel" aria-hidden="true"
+        @if($errors->has('name')) data-show-name-error @endif>
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
@@ -174,7 +173,7 @@
                                             data-address="{{ $prop->address }}"
                                             data-type="{{ $prop->type ?? 'Nhà trọ' }}"
                                             data-count="{{ $serviceCount }}"
-                                            @selected($selectedProperty && $selectedProperty->id === $prop->id)>
+                                            @selected(old('property_id', $selectedProperty?->id) == $prop->id)>
                                             {{ $prop->name }} — {{ $prop->address }}
                                         </option>
                                     @endforeach
@@ -206,10 +205,16 @@
                             {{-- THÔNG TIN DỊCH VỤ --}}
                             <div class="row g-3">
                                 <div class="col-md-6">
-                                    <label class="form-label fw-semibold" style="font-size: 13px; color: #1e293b;">
+                                    <label for="modalServiceName" class="form-label fw-semibold" style="font-size: 13px; color: #1e293b;">
                                         Tên dịch vụ <span class="text-danger">*</span>
                                     </label>
-                                    <input type="text" name="name" class="form-control" placeholder="VD: Internet tốc độ cao, Rác..." required maxlength="100">
+                                    <input id="modalServiceName" type="text" name="name" value="{{ is_string(old('name')) ? old('name') : '' }}"
+                                        class="form-control @error('name') is-invalid @enderror"
+                                        placeholder="VD: Internet tốc độ cao, Rác..." required maxlength="100"
+                                        @error('name') aria-invalid="true" aria-describedby="modalServiceNameError" @enderror>
+                                    @error('name')
+                                        <div class="invalid-feedback" id="modalServiceNameError">{{ $message }}</div>
+                                    @enderror
                                 </div>
 
                                 <div class="col-md-6">
@@ -218,7 +223,7 @@
                                     </label>
                                     <select name="unit" class="form-select" required>
                                         @foreach(['tháng', 'người', 'chiếc', 'kWh', 'm³'] as $unit)
-                                            <option value="{{ $unit }}">{{ $unit }}</option>
+                                            <option value="{{ $unit }}" @selected(old('unit', 'tháng') === $unit)>{{ $unit }}</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -235,8 +240,8 @@
                                         Trạng thái <span class="text-danger">*</span>
                                     </label>
                                     <select name="status" class="form-select">
-                                        <option value="active" selected>Đang hoạt động</option>
-                                        <option value="inactive">Tạm ngưng</option>
+                                        <option value="active" @selected(old('status', 'active') === 'active')>Đang hoạt động</option>
+                                        <option value="inactive" @selected(old('status') === 'inactive')>Tạm ngưng</option>
                                     </select>
                                 </div>
 
@@ -244,7 +249,7 @@
                                     <label class="form-label fw-semibold" style="font-size: 13px; color: #1e293b;">
                                         Mô tả dịch vụ
                                     </label>
-                                    <input type="text" name="description" class="form-control" placeholder="VD: Đã bao gồm phí bảo trì và wifi cáp quang...">
+                                    <input type="text" name="description" value="{{ is_string(old('description')) ? old('description') : '' }}" class="form-control" placeholder="VD: Đã bao gồm phí bảo trì và wifi cáp quang...">
                                 </div>
                             </div>
 
@@ -266,10 +271,16 @@
             </div>
         </div>
     </div>
+    </main>
 
 @push('scripts')
 <script>
     document.addEventListener('DOMContentLoaded', function() {
+        const modalWithNameError = document.querySelector('#addServiceModal[data-show-name-error]');
+        if (modalWithNameError && window.bootstrap?.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(modalWithNameError).show();
+        }
+
         // Đồng bộ tóm tắt thông tin nhà trọ trong Modal Thêm dịch vụ
         const modalPropSelect = document.getElementById('modalServicePropertySelect');
         if (modalPropSelect) {
