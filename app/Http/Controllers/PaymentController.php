@@ -94,11 +94,12 @@ class PaymentController extends Controller
         //trích xuất chính xác payment_code từ content / description
         $content = (string) ($request->input('content') ?? $request->input('description') ?? '');
         if (preg_match('/(?<![A-Z0-9])FEE([0-9]{1,18})(?![A-Z0-9])/i', $content, $feeMatch)) {
-            $isDemo = $request->attributes->get('local_fee_demo') === true && app()->environment(['local', 'testing']);
+            $internalDemo = $request->attributes->get('local_fee_demo') === true && app()->environment(['local', 'testing']);
+            $isDemo = $internalDemo || (empty($configuredToken) && app()->environment(['local', 'testing']));
             if (empty($configuredToken) && ! $isDemo) {
                 return response()->json(['success' => false, 'message' => 'Webhook token required for platform fee'], 401);
             }
-            return $this->processPlatformFee($request, (int) $feeMatch[1], $sepayId, $isDemo);
+            return $this->processPlatformFee($request, (int) $feeMatch[1], $sepayId, $isDemo, $internalDemo);
         }
         $paymentCode = $this->extractPaymentCode($content);
 
@@ -259,9 +260,9 @@ class PaymentController extends Controller
         });
     }
 
-    private function processPlatformFee(Request $request, int $paymentId, string $sepayId, bool $isDemo)
+    private function processPlatformFee(Request $request, int $paymentId, string $sepayId, bool $isDemo, bool $internalDemo)
     {
-        if (! $isDemo) {
+        if (! $internalDemo) {
             $configuredAccount = trim((string) config('services.sepay.bank_account'));
             $receivedAccount = trim((string) $request->input('accountNumber', ''));
             if ($configuredAccount === '' || $receivedAccount === '' || ! hash_equals($configuredAccount, $receivedAccount)) {

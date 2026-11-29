@@ -119,16 +119,20 @@
 @endphp
 
 <div class="admin-stats-wrapper">
-    <section style="background:#fff;border:1px solid #dce6ed;border-radius:16px;padding:24px;margin-bottom:20px;">
-        <h2 style="font-size:20px;font-weight:700;margin:0 0 8px;">Phí nền tảng từ thanh toán</h2>
-        <p style="color:#5b6b7a;margin-bottom:14px;">Phí đã nhận: <strong>{{ number_format((float) $totalPlatformFees) }} đ</strong> · Phí tiền mặt chủ trọ cần nộp: <strong>{{ number_format((float) $pendingPlatformFees) }} đ</strong></p>
-        <p style="color:#5b6b7a;font-size:13px;">Tổng phí đã ghi nhận có thể bao gồm giao dịch mô phỏng. Phí tiền mặt chỉ được cộng sau khi nộp phí thành công; dữ liệu cũ chưa có trạng thái phí không được tính.</p>
-        <div style="overflow-x:auto;">
-            <table class="table table-sm align-middle">
+    <section class="stats-fees">
+        <div class="stats-fees-heading"><div><span class="stats-fees-eyebrow">TỔNG QUAN TÀI CHÍNH</span><h2>Phí nền tảng từ thanh toán</h2><p>Theo dõi phí đã nhận và các khoản đang chờ chủ trọ nộp.</p></div><span class="stats-fees-icon"><i class="bi bi-wallet2" aria-hidden="true"></i></span></div>
+        <div class="stats-fees-summary">
+            <div class="stats-fees-metric is-received"><span class="stats-fees-metric-icon"><i class="bi bi-check-circle" aria-hidden="true"></i></span><p>Phí đã nhận: <strong>{{ number_format((float) $totalPlatformFees) }} đ</strong></p></div>
+            <div class="stats-fees-metric is-pending"><span class="stats-fees-metric-icon"><i class="bi bi-clock-history" aria-hidden="true"></i></span><p>Phí tiền mặt chủ trọ cần nộp: <strong>{{ number_format((float) $pendingPlatformFees) }} đ</strong></p></div>
+        </div>
+        <p class="stats-fees-note"><i class="bi bi-info-circle" aria-hidden="true"></i> Phí tiền mặt chỉ được cộng sau khi nộp phí thành công; dữ liệu cũ chưa có trạng thái phí không được tính.</p>
+        <div class="stats-fees-table-heading"><h3>Giao dịch gần đây</h3><span>Tối đa 10 giao dịch</span></div>
+        <div class="stats-fees-table-wrap">
+            <table class="stats-fees-table">
                 <thead><tr><th>Giao dịch</th><th>Chủ trọ</th><th>Hóa đơn</th><th>Phí nền tảng</th><th>Trạng thái phí</th></tr></thead>
                 <tbody>
                 @forelse($recentSplitPayments as $payment)
-                    <tr><td>{{ $payment->payment_code }}</td><td>{{ $payment->invoice?->contract?->owner?->name ?? '—' }}</td><td>{{ number_format((float) $payment->amount) }} đ</td><td>{{ number_format((float) $payment->platform_fee) }} đ</td><td>{{ $payment->fee_payment_status !== 'paid' ? 'Chờ chủ trọ nộp' : ($payment->fee_payment_source === 'demo' ? 'Đã nộp (mô phỏng)' : ($payment->fee_payment_source === 'sepay' ? 'Đã nộp qua SePay' : 'Đã ghi nhận')) }}</td></tr>
+                    <tr><td class="stats-fees-code">{{ $payment->payment_code }}</td><td>{{ $payment->invoice?->contract?->owner?->name ?? '—' }}</td><td>{{ number_format((float) $payment->amount) }} đ</td><td class="stats-fees-value">{{ number_format((float) $payment->platform_fee) }} đ</td><td><span class="stats-fees-status {{ $payment->fee_payment_status !== 'paid' ? 'is-pending' : 'is-paid' }}">{{ $payment->fee_payment_status !== 'paid' ? 'Chờ chủ trọ nộp' : ($payment->fee_payment_source === 'sepay' ? 'Đã nộp qua SePay' : 'Đã ghi nhận') }}</span></td></tr>
                 @empty
                     <tr><td colspan="5">Chưa có giao dịch được tính phí.</td></tr>
                 @endforelse

@@ -108,14 +108,6 @@
                     </li>
 
 
-                    <li class="nav-item">
-                        <a
-                            class="app-nav-link text-decoration-none {{ request()->routeIs('chatbot.*') ? 'active' : '' }}"
-                            href="{{ route('chatbot.index') }}"
-                        >
-                            Trợ lý hỗ trợ
-                        </a>
-                    </li>
 
                 </ul>
 
@@ -191,6 +183,7 @@
         @yield('content')
     </main>
 
+    @include('Layout.partials.ai-chat-widget')
     {{-- Bootstrap JS --}}
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 

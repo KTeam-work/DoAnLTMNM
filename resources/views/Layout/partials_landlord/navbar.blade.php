@@ -188,18 +188,10 @@
                     </ul>
                 </li>
 
-                {{-- TRỢ LÝ AI --}}
                 @php
                     $unreadChatCount = auth()->check() ? \App\Models\ChatMessage::whereNull('read_at')->where('sender_id', '!=', auth()->id())->whereHas('conversation', fn ($q) => $q->where('owner_id', auth()->id())->orWhere('tenant_id', auth()->id()))->count() : 0;
                 @endphp
                 <li class="nav-item"><a class="app-nav-link text-decoration-none" href="{{ route('chat.index') }}" data-no-ajax="true">Tin nhắn @if($unreadChatCount)<span class="badge bg-danger">{{ $unreadChatCount }}</span>@endif</a></li>
-                <li class="nav-item">
-                    <a
-                        class="app-nav-link text-decoration-none {{ request()->routeIs('chatbot.*') ? 'active' : '' }}"
-                        href="{{ route('chatbot.index') }}">
-                        Trợ lý AI
-                    </a>
-                </li>
 
             </ul>
 
@@ -280,14 +272,6 @@
                             </form>
                         </li>
 
-                        {{-- TRỢ LÝ AI --}}
-                <li class="nav-item">
-                    <a
-                        class="app-nav-link text-decoration-none {{ request()->routeIs('chatbot.*') ? 'active' : '' }}"
-                        href="{{ route('chatbot.index') }}">
-                        Trợ lý AI
-                    </a>
-                </li>
 
             </ul>
                 </div>

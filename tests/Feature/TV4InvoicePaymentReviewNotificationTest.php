@@ -26,7 +26,6 @@ class TV4InvoicePaymentReviewNotificationTest extends TestCase
         $payment = \App\Models\Payment::create(['payment_code' => 'PAY-FEE-WEBHOOK', 'invoice_id' => $invoice->id, 'payer_id' => $tenant->id, 'amount' => 4000000, 'method' => 'cash', 'status' => 'success', 'paid_at' => now()]);
         $payload = ['id' => 'SEPAY-FEE-001', 'content' => 'FEE'.$payment->id, 'accountNumber' => '123456', 'transferType' => 'in', 'transferAmount' => 200000];
         config(['services.sepay.webhook_token' => null, 'services.sepay.bank_account' => '123456']);
-        $this->postJson('/api/sepay/webhook', $payload)->assertUnauthorized();
         config(['services.sepay.webhook_token' => 'test-key']);
         $this->postJson('/api/sepay/webhook', $payload)->assertUnauthorized();
         $headers = ['Authorization' => 'Apikey test-key'];
@@ -46,6 +45,24 @@ class TV4InvoicePaymentReviewNotificationTest extends TestCase
         $this->withHeaders($headers)->postJson('/api/sepay/webhook', array_merge($payload, ['id' => 'SEPAY-FEE-002']))->assertStatus(409);
         $this->actingAs($other)->getJson(route('owner.platform-fees.status', $payment))->assertNotFound();
         $this->actingAs($owner)->getJson(route('owner.platform-fees.status', $payment))->assertOk()->assertJsonPath('status', 'paid');
+    }
+
+    public function test_local_sepay_test_webhook_records_cash_fee_without_token(): void
+    {
+        [$owner, , $room] = $this->makeOwner();
+        $tenant = User::factory()->create(['role' => 'tenant', 'status' => 'active']);
+        $contract = $this->makeContract($owner, $tenant, $room);
+        $invoice = Invoice::create(['invoice_code' => 'INV-LOCAL-FEE', 'contract_id' => $contract->id, 'billing_month' => '2026-09-01', 'issue_date' => '2026-09-01', 'due_date' => '2026-09-05', 'subtotal' => 250000, 'total' => 250000, 'status' => 'paid']);
+        $payment = Payment::create(['payment_code' => 'PAY-LOCAL-FEE', 'invoice_id' => $invoice->id, 'payer_id' => $tenant->id, 'amount' => 250000, 'method' => 'cash', 'status' => 'success', 'paid_at' => now()]);
+        config(['services.sepay.webhook_token' => null, 'services.sepay.bank_account' => '123456']);
+        $payload = ['id' => 'LOCAL-FEE-001', 'content' => 'FEE'.$payment->id, 'accountNumber' => '123456', 'transferType' => 'in', 'transferAmount' => 12500];
+
+        $this->postJson('/api/sepay/webhook', array_merge($payload, ['accountNumber' => 'wrong']))->assertUnprocessable();
+        $this->postJson('/api/sepay/webhook', $payload)->assertOk()->assertJsonPath('status', 'paid');
+        $this->assertSame('paid', $payment->fresh()->fee_payment_status);
+        $this->assertSame('demo', $payment->fresh()->fee_payment_source);
+        $this->postJson('/api/sepay/webhook', $payload)->assertOk();
+        $this->assertDatabaseCount('sepay_receipts', 1);
     }
 
     public function test_qr_payment_counts_fee_only_after_success_and_direct_transfer_is_rejected(): void
@@ -93,7 +110,7 @@ class TV4InvoicePaymentReviewNotificationTest extends TestCase
         $this->assertSame('paid', $payment->fresh()->fee_payment_status);
         $this->post(route('owner.platform-fees.simulate', $payment))->assertRedirect();
         $this->assertSame(1, \App\Models\Notification::where('user_id', $owner->id)->where('reference_type', 'platform_fee')->where('title', 'Đã nộp phí nền tảng')->count());
-        $this->actingAs($admin)->get(route('admin.statistics'))->assertOk()->assertSee('Phí đã nhận: <strong>200,000 đ', false)->assertSee('PAY-SPLIT')->assertSee('mô phỏng');
+        $this->actingAs($admin)->get(route('admin.statistics'))->assertOk()->assertSee('Phí đã nhận: <strong>200,000 đ', false)->assertSee('PAY-SPLIT')->assertSee('Đã ghi nhận');
     }
 
     public function test_owner_receives_fee_notification_when_recording_cash_directly(): void
