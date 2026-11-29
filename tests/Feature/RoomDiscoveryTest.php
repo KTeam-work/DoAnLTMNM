@@ -31,6 +31,22 @@ class RoomDiscoveryTest extends TestCase
             ->assertOk()->assertSee('Phòng giá thấp')->assertDontSee('Phòng giá cao');
     }
 
+    public function test_future_and_expired_posts_are_consistent_across_public_pages(): void
+    {
+        $owner = User::factory()->create(['role' => 'owner']);
+        $tenant = User::factory()->create(['role' => 'tenant']);
+        $property = Property::create(['owner_id' => $owner->id, 'name' => 'Nhà A', 'type' => 'rooming_house', 'address' => 'Đường A', 'ward' => 'P1', 'district' => 'Q1', 'status' => 'active']);
+        $future = $this->room($property, 'Phòng chưa tới ngày đăng');
+        $future->rentalPosts()->first()->update(['published_at' => now()->addDay()]);
+        $expired = $this->room($property, 'Phòng đã hết hạn');
+        $expired->rentalPosts()->first()->update(['expired_at' => now()->subMinute()]);
+        $current = $this->room($property, 'Phòng còn hiệu lực');
+        $this->actingAs($tenant)->get(route('rooms.index'))->assertOk()->assertSee('Phòng còn hiệu lực')->assertDontSee('Phòng chưa tới ngày đăng')->assertDontSee('Phòng đã hết hạn');
+        $this->get(route('tenant.dashboard'))->assertOk()->assertSee('Phòng còn hiệu lực')->assertDontSee('Phòng chưa tới ngày đăng')->assertDontSee('Phòng đã hết hạn');
+        $this->getJson(route('rooms.availability', $future->id))->assertOk()->assertJson(['available' => false]);
+        $this->getJson(route('rooms.availability', $current->id))->assertOk()->assertJson(['available' => true]);
+        $this->get(route('rooms.show', $future->id))->assertNotFound();
+    }
     private function room(Property $property, string $name, string $postStatus = 'published'): Room
     {
         $room = Room::create(['property_id' => $property->id, 'name' => $name, 'area' => 20, 'price' => 1000000, 'deposit' => 500000, 'max_people' => 2, 'status' => 'available']);

@@ -74,11 +74,7 @@ class AppointmentController extends Controller
             ->availableForPublicListing()
             ->whereHas('property', fn ($query) => $query->where('status', 'active'))
             ->whereHas('rentalPosts', function ($query) {
-                $query->where('status', 'published')
-                    ->where(function ($query) {
-                        $query->whereNull('expired_at')
-                            ->orWhere('expired_at', '>', now());
-                    });
+                $query->visibleNow();
             })
             ->get();
 
@@ -96,6 +92,19 @@ class AppointmentController extends Controller
         ));
     }
 
+    public function availability(int $id)
+    {
+        return response()->json(['available' => $this->roomIsAvailable($id)])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    private function roomIsAvailable(int $id): bool
+    {
+        return Room::query()->availableForPublicListing()
+            ->whereHas('property', fn ($query) => $query->where('status', 'active'))
+            ->whereHas('rentalPosts', fn ($query) => $query->visibleNow())
+            ->whereKey($id)->exists();
+    }
     // Tạo lịch xem phòng
     public function store(Request $request)
     {
@@ -119,22 +128,11 @@ class AppointmentController extends Controller
             'phone.regex' => 'Số điện thoại phải gồm đúng 10 chữ số, không chứa số âm và bắt đầu bằng số 0.',
         ]);
 
-        $room = Room::query()->availableForPublicListing()
-            ->whereHas('property', fn ($query) => $query->where('status', 'active'))
-            ->whereHas('rentalPosts', function ($query) {
-                $query->where('status', 'published')
-                    ->where(function ($query) {
-                        $query->whereNull('expired_at')
-                            ->orWhere('expired_at', '>', now());
-                    });
-            })
-            ->find($validated['room_id']);
-
-        if (!$room) {
-            return back()->withInput()
-                ->withErrors(['room_id' => 'Phòng hiện không còn được đăng cho thuê.']);
+        if (! $this->roomIsAvailable((int) $validated['room_id'])) {
+            return redirect()->route('appointments.create')->withInput()
+                ->withErrors(['room_id' => 'Phòng hiện không còn được đăng cho thuê. Vui lòng chọn phòng khác.']);
         }
-
+        $room = Room::findOrFail($validated['room_id']);
         $startsAt = Carbon::parse($validated['appointment_date'])->setTimeFromTimeString($validated['appointment_time']);
         $tenant = $request->user();
 

@@ -24,18 +24,14 @@ class RoomController extends Controller
                 'property.images',
                 'amenities',
                 'rentalPosts' => function ($query) {
-                    $query->where('status', 'published')
-                        ->with('images');
+                    $query->visibleNow()->orderByDesc('published_at')->orderByDesc('id')
+                        ->with(['images' => fn ($images) => $images->reorder()->orderByDesc('is_thumbnail')->orderBy('sort_order')]);
                 },
             ])
             ->availableForPublicListing()
             ->whereHas('property', fn ($query) => $query->where('status', 'active'))
             ->whereHas('rentalPosts', function (Builder $query) {
-                $query->where('status', 'published')
-                    ->where(function (Builder $query) {
-                        $query->whereNull('expired_at')
-                            ->orWhere('expired_at', '>', now());
-                    });
+                $query->visibleNow();
             });
 
         // Tìm theo tên phòng, mã phòng, khu trọ và địa chỉ.
@@ -168,12 +164,8 @@ class RoomController extends Controller
                 'property.images',
                 'amenities',
                 'rentalPosts' => function ($query) {
-                    $query->where('status', 'published')
-                        ->where(function ($query) {
-                            $query->whereNull('expired_at')
-                                ->orWhere('expired_at', '>', now());
-                        })
-                        ->with('images');
+                    $query->visibleNow()->orderByDesc('published_at')->orderByDesc('id')
+                        ->with(['images' => fn ($images) => $images->reorder()->orderByDesc('is_thumbnail')->orderBy('sort_order')]);
                 },
                 'reviews' => function ($query) {
                     $query->where('status', 'visible')
@@ -184,11 +176,7 @@ class RoomController extends Controller
             ->availableForPublicListing()
             ->whereHas('property', fn ($query) => $query->where('status', 'active'))
             ->whereHas('rentalPosts', function (Builder $query) {
-                $query->where('status', 'published')
-                    ->where(function (Builder $query) {
-                        $query->whereNull('expired_at')
-                            ->orWhere('expired_at', '>', now());
-                    });
+                $query->visibleNow();
             })
             ->findOrFail($id);
 

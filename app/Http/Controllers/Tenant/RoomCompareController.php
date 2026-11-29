@@ -13,7 +13,7 @@ class RoomCompareController extends Controller
     {
         return Room::query()->availableForPublicListing()
             ->whereHas('property', fn ($q) => $q->where('status', 'active'))
-            ->whereHas('rentalPosts', fn ($q) => $q->where('status', 'published')->where(fn ($q) => $q->whereNull('expired_at')->orWhere('expired_at', '>', now())));
+            ->whereHas('rentalPosts', fn ($q) => $q->visibleNow());
     }
 
     private function selected(Request $request): array
@@ -30,8 +30,7 @@ class RoomCompareController extends Controller
         $roomsById = $this->publicRooms()->whereIn('id', $ids)->with([
             'property',
             'amenities',
-            'rentalPosts' => fn ($q) => $q->where('status', 'published')
-                ->where(fn ($q) => $q->whereNull('expired_at')->orWhere('expired_at', '>', now()))
+            'rentalPosts' => fn ($q) => $q->visibleNow()
                 ->orderByDesc('published_at')
                 ->orderByDesc('id')
                 ->with(['images' => fn ($q) => $q->reorder('is_thumbnail', 'desc')->orderBy('sort_order')]),

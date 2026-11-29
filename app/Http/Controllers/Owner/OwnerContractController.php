@@ -299,7 +299,7 @@ class OwnerContractController extends Controller{
             $rules['walkin_name'] = ['required', 'string', 'min:2', 'max:100'];
             $rules['walkin_phone'] = ['required', 'string', 'regex:/^(0[35789])[0-9]{8}$/'];
             $rules['walkin_email'] = ['required', 'email', 'max:150'];
-            $rules['walkin_identity_card'] = ['nullable', 'string', 'regex:/^([0-9]{9}|[0-9]{12})$/'];
+            $rules['walkin_identity_card'] = ['required', 'string', 'regex:/^[0-9]{12}$/'];
         } else {
             $rules['tenant_id'] = ['required', 'integer', 'exists:users,id'];
         }
@@ -320,7 +320,8 @@ class OwnerContractController extends Controller{
             'walkin_phone.regex' => 'Số điện thoại không hợp lệ (phải gồm 10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09).',
             'walkin_email.required' => 'Vui lòng nhập địa chỉ email của khách thuê.',
             'walkin_email.email' => 'Địa chỉ email của khách thuê không đúng định dạng.',
-            'walkin_identity_card.regex' => 'Số CCCD/CMND không hợp lệ (phải gồm đúng 9 hoặc 12 chữ số).',
+            'walkin_identity_card.required' => 'Vui lòng nhập số CCCD của khách thuê.',
+            'walkin_identity_card.regex' => 'Số CCCD phải gồm đúng 12 chữ số.',
             'tenant_id.required' => 'Vui lòng chọn người thuê đã đặt lịch hẹn trong danh sách.',
             'tenant_id.exists' => 'Tài khoản người thuê đã chọn không tồn tại.',
         ];
