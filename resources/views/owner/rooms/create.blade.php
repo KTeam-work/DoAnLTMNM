@@ -115,6 +115,7 @@
                 <input
                   id="deposit"
                   name="deposit"
+                  readonly
                   type="text"
                   value="{{ old('deposit') ? number_format((float) preg_replace('/[^\d]/', '', old('deposit')), 0, ',', '.') : '' }}"
                   class="form-control"
@@ -261,54 +262,14 @@
       setupCurrencyFormatter('price', 'pricePreview');
       setupCurrencyFormatter('deposit', 'depositPreview');
 
-      // Kiểm tra tiền cọc không vượt quá giá thuê
-      const validateDeposit = () => {
-        if (!priceInput || !depositInput) return true;
-
-        const priceRaw = priceInput.value.replace(/\D/g, '');
-        const depositRaw = depositInput.value.replace(/\D/g, '');
-
-        const price = priceRaw ? Number(priceRaw) : 0;
-        const deposit = depositRaw ? Number(depositRaw) : 0;
-
-        if (price > 0) {
-          depositInput.max = price;
-        } else {
-          depositInput.removeAttribute('max');
-        }
-
-        if (
-          depositRaw !== '' &&
-          price > 0 &&
-          deposit > price
-        ) {
-          depositError.style.display = 'block';
-          depositInput.classList.add('is-invalid');
-          return false;
-        }
-
-        depositError.style.display = 'none';
-        depositInput.classList.remove('is-invalid');
-        return true;
-      };
-
       if (priceInput && depositInput) {
-        priceInput.addEventListener('input', validateDeposit);
-        depositInput.addEventListener('input', validateDeposit);
+        const syncDeposit = () => {
+          depositInput.value = priceInput.value;
+          depositInput.dispatchEvent(new Event('input'));
+        };
+        priceInput.addEventListener('input', syncDeposit);
+        syncDeposit();
       }
-
-      if (form) {
-        form.addEventListener('submit', (e) => {
-          if (!validateDeposit()) {
-            e.preventDefault();
-            alert('Tiền cọc không được lớn hơn tiền thuê phòng.');
-            depositInput.focus();
-          }
-        });
-      }
-
-      // Kiểm tra trạng thái ban đầu
-      validateDeposit();
 
     })();
   </script>

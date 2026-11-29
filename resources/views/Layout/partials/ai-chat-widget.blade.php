@@ -1,5 +1,5 @@
 @if(!request()->routeIs('chatbot.*'))
-<link rel="stylesheet" href="{{ asset('css/ai-chat-widget.css') }}">
+<link rel="stylesheet" href="{{ asset('css/ai-chat-widget.css') }}?v={{ filemtime(public_path('css/ai-chat-widget.css')) }}">
 <div class="ai-widget" data-url="{{ route('chatbot.send') }}" data-storage="tro_oi_chat_history_{{ auth()->user()?->role ?? 'tenant' }}_{{ auth()->id() ?? 'guest' }}">
     <section class="ai-widget-panel" id="ai-widget-panel" aria-label="Trợ lý Trọ Ơi" hidden>
         <header class="ai-widget-header"><div><strong>Trợ lý Trọ Ơi</strong><span>Hỗ trợ bạn mỗi ngày</span></div><button type="button" class="ai-widget-close" aria-label="Đóng trò chuyện">×</button></header>

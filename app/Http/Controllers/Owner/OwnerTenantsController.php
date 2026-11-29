@@ -111,7 +111,12 @@ public function show(Request $request, int $id)
         ->findOrFail($id);
 
     // Lấy hợp đồng của người thuê với chủ trọ hiện tại
-    $contract = $tenant->rentedContracts->first();
+    $contract = $request->filled('contract')
+        ? $tenant->rentedContracts->firstWhere('id', $request->query('contract'))
+        : $tenant->rentedContracts->first();
+    if ($request->filled('contract')) {
+        abort_unless($contract, 404);
+    }
 
     // Thông tin phòng và nhà trọ
     $room = $contract?->room;
